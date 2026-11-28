@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#04121a">
+  <meta name="robots" content="noindex">
+  <title>Lost at the pond · Goop Fishing</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #e8fdff; text-align: center;
+      background: radial-gradient(900px 500px at 50% 0%, rgba(40, 120, 160, .45), transparent 60%), linear-gradient(180deg, #071a26, #030d13);
+    }
+    main { max-width: 440px; }
+    .goop { font-size: 64px; line-height: 1; }
+    h1 { margin: 16px 0 8px; font-size: 30px; letter-spacing: .04em; color: #a5ff5d; text-shadow: 0 3px 0 #1b5a12; }
+    p { margin: 0 0 24px; color: #a8c3c9; font-size: 16px; line-height: 1.5; }
+    a {
+      display: inline-block; padding: 14px 26px; border-radius: 999px; text-decoration: none;
+      font-weight: 800; letter-spacing: .08em; color: #0c2a06;
+      background: linear-gradient(180deg, #d6ff9a, #74e04a 55%, #3fae22); box-shadow: 0 5px 0 #1b5a12;
+    }
+    a:focus-visible { outline: 3px solid #fff27a; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="goop" aria-hidden="true">🎣</div>
+    <h1>This spot's dried up</h1>
+    <p>There's nothing to catch at this address. The pond is still right where you left it.</p>
+    <a id="home" href="/fishing-game/">BACK TO THE POND</a>
+  </main>
+  <script>
+    // Works whether the game lives at /fishing-game/ (GitHub Pages) or at the root of another site.
+    var a = document.getElementById('home');
+    a.href = location.pathname.indexOf('/fishing-game/') === 0 ? '/fishing-game/' : '/';
+  </script>
+</body>
+</html>
