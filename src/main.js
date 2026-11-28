@@ -1172,7 +1172,7 @@ function loadoutHTML() {
 }
 
 function renderTackle() {
-  setHTML('tackleTabs', TABS.map(([id, label]) => `<button data-tktab="${id}" class="${tackleTab === id ? 'on' : ''}">${label}</button>`).join(''));
+  setHTML('tackleTabs', TABS.map(([id, label]) => `<button role="tab" data-tktab="${id}" class="${tackleTab === id ? 'on' : ''}" aria-selected="${tackleTab === id}">${label}</button>`).join(''));
   $('tackleList').innerHTML = tackleCards();
   setHTML('tkLoadout', loadoutHTML());
   setText('tkEssence', game.state.essence);
@@ -1490,8 +1490,9 @@ function renderTank() {
   tank?.sync(s, tankIdx);
   // tabs
   const cost = game.tankCost();
-  setHTML('tankTabs', s.tank.tanks.map((t, i) => `<button data-tank="${i}" class="${i === tankIdx ? 'on' : ''}"><b>${esc(t.name)}</b><i>${t.fish.length}/${TANK_CAP}</i></button>`).join('')
-    + (cost != null ? `<button class="new" data-newtank ${s.essence < cost ? 'disabled' : ''}>＋ NEW TANK <i>${cost}</i></button>` : ''));
+  setHTML('tankTabs', s.tank.tanks.map((t, i) => `<button role="tab" data-tank="${i}" class="${i === tankIdx ? 'on' : ''}" aria-selected="${i === tankIdx}"><b>${esc(t.name)}</b><i>${t.fish.length}/${TANK_CAP}</i></button>`).join(''));
+  // buying a tank is an action, not a tab, so it sits just outside the tab list
+  setHTML('tankNew', cost != null ? `<button class="new" data-newtank ${s.essence < cost ? 'disabled' : ''}>＋ NEW TANK <i>${cost}</i></button>` : '');
   const shinies = T.fish.filter((id) => s.dex[id]?.shiny).length;
   setHTML('tankCount', `<b>${esc(T.name)}</b> <span>${T.fish.length}/${TANK_CAP}</span>${shinies ? ` <span class="sh">✦ ${shinies}</span>` : ''} <button class="rename" data-rename title="Rename tank" aria-label="Rename tank">✎</button>`);
   const caught = Object.keys(s.dex).length;
