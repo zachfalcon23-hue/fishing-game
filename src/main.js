@@ -314,7 +314,7 @@ function renderDex() {
     const buddy = game.state.buddy === g.id ? '<span class="buddy-tag" title="Your buddy">BUDDY</span>' : '';
     return `<button class="dex-entry r-${g.rarity} ${e ? '' : 'locked'} ${seen && !e ? 'seen' : ''} ${newDex.has(g.id) ? 'new' : ''}" data-goop="${g.id}">`
       + `<span class="num">#${String(n).padStart(2, '0')}</span>${e?.shiny ? '<span class="shiny" title="Shiny caught">✦</span>' : ''}${buddy}`
-      + `<img src="${GOOP_ART(g.id)}" alt="" loading="lazy" draggable="false" class="${e?.shiny ? 'is-shiny' : ''}">`
+      + `<img src="${GOOP_ART(g.id)}" alt="" loading="lazy" fetchpriority="low" draggable="false" class="${e?.shiny ? 'is-shiny' : ''}">`
       + `<b>${e || seen ? g.name : '???'}</b><small>${g.rarity.toUpperCase()}</small><span class="count">${status}</span></button>`;
   }).join('');
 }
@@ -1915,12 +1915,20 @@ window.addEventListener('resize', () => { cancelAnimationFrame(resizeRaf); resiz
 // ---------- boot ----------
 
 async function boot() {
-  renderLists(true);
   const assets = await loadAssets(GOOPS.map((g) => g.id), (p) => {
     $('loadFill').style.width = `${Math.round(p * 100)}%`;
     $('loadFill').parentElement.setAttribute('aria-valuenow', String(Math.round(p * 100)));
   });
+  // Lists sit behind the loader, so they are drawn after the scenery to keep portraits from competing with it.
+  renderLists(true);
   scene = new Scene(canvas, assets);
+  // Offline play and fast return visits (live site only; local test servers opt in with ?sw=1).
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* the game works without it */ }); }, { once: true });
+    if (document.readyState === 'complete') navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  // The Bait Shack wall art isn't needed on the pond, so fetch it once the pond is up.
+  setTimeout(() => { const img = new Image(); img.decoding = 'async'; img.src = 'assets/shop-wall.webp'; }, 2500);
   scene.camX = walker.x;
   scene.onSplash = () => sfx.splash();
   scene.onReveal = () => {

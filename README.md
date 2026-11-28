@@ -154,3 +154,11 @@ Fight constants live in `tickFight` and `pullForce` in `src/game.js`. Balance wa
 ### Fight outcome reactions
 - Resolved signature moves now trigger a short creature reaction: a successful counter makes the Goop recoil and settle, while a failed counter makes it surge toward the lure with a sharper wake.
 - Reactions use the existing move outcome events and their timestamps. They expire automatically, are cleared on a new cast/catch/escape, and do not change combat state, controls, timing, rewards, or saves.
+
+## Website: loading, offline play, install and sharing
+
+- **Loading:** phones and small screens load half-size scenery from `assets/env/sm/` (regenerate those if a scenery image in `assets/env/` changes). Weather effects, the Bait Shack wall and Goop portraits load after the start button.
+- **Offline and return visits:** `sw.js` caches the game on the live site. Code is fetched fresh whenever online; art refreshes in the background. Change `CACHE` in `sw.js` to clear every player's cached files.
+- **Install:** `manifest.webmanifest` and the icons in `assets/ui/` let players add the game to their home screen.
+- **Sharing:** the `og:` tags in `index.html` point at `https://zachfalcon23-hue.github.io/fishing-game/`. Update `og:url` and `og:image` if the game moves to another address.
+- **404:** `404.html` sends lost visitors back to the pond.

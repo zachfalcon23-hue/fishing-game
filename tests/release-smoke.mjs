@@ -155,6 +155,48 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   });
+
+  // 8. Install and share metadata: manifest, icons and share image all load.
+  await check('manifest, icons and share image load', async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const manifest = await (await page.request.get(`${origin}/manifest.webmanifest`)).json();
+    assert.equal(manifest.short_name, 'Goop Fishing');
+    for (const icon of manifest.icons) {
+      const res = await page.request.get(`${origin}/${icon.src}`);
+      assert.equal(res.status(), 200, icon.src);
+    }
+    await page.goto(`${origin}/?skipintro=1`, { waitUntil: 'domcontentloaded' });
+    const og = await page.locator('meta[property="og:image"]').getAttribute('content');
+    const sharePath = new URL(og).pathname.replace(/^\/fishing-game/, '');
+    assert.equal((await page.request.get(`${origin}${sharePath}`)).status(), 200, 'share image');
+    assert.equal((await page.request.get(`${origin}/404.html`)).status(), 200, '404 page');
+    await context.close();
+  });
+
+  // 9. Offline play: after one visit, the game loads with no connection.
+  await check('game loads offline after one visit', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(`${origin}/?skipintro=1&sw=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('#loader')?.classList.contains('gone') && window.__goop?.game, undefined, { timeout: 30000 });
+    await page.waitForFunction(() => navigator.serviceWorker?.controller, undefined, { timeout: 15000 }).catch(async () => {
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => navigator.serviceWorker?.controller, undefined, { timeout: 15000 });
+    });
+    // Load once more under the worker so every file is cached, then go offline.
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('#loader')?.classList.contains('gone') && window.__goop?.game, undefined, { timeout: 30000 });
+    await page.waitForTimeout(1500);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('#loader')?.classList.contains('gone') && window.__goop?.game, undefined, { timeout: 30000 });
+    assert.equal(await page.locator('#gameCanvas').isVisible(), true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
 } finally {
   await browser?.close();
   server.close();

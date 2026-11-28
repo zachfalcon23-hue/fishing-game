@@ -6,10 +6,27 @@
   <meta name="theme-color" content="#04121a">
   <meta name="description" content="Goop Fishing — roam the shores of North Pond, find its secret places, hook glowing Goops and fill a GoopDex of 86 species.">
   <title>Goop Fishing · North Pond</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='34' r='26' fill='%2359e04a'/%3E%3Ccircle cx='24' cy='28' r='7' fill='%23fff'/%3E%3Ccircle cx='25' cy='29' r='3.5' fill='%23062a10'/%3E%3Cpath d='M14 46q4 12 6 0M38 50q3 10 5 0' fill='%2359e04a'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/ui/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/ui/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Goop Fishing">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <!-- Share previews. Update these URLs if the game moves to another address. -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Goop Fishing">
+  <meta property="og:title" content="Goop Fishing · North Pond">
+  <meta property="og:description" content="Roam the shores of North Pond, find its secret places, hook glowing Goops and fill a GoopDex of 86 species.">
+  <meta property="og:url" content="https://zachfalcon23-hue.github.io/fishing-game/">
+  <meta property="og:image" content="https://zachfalcon23-hue.github.io/fishing-game/assets/ui/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Goop Fishing logo over a moonlit pond with a wooden dock">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/lilita-one.woff2" crossorigin>
-  <link rel="preload" as="image" href="assets/ui/title.webp">
-  <link rel="preload" as="image" href="assets/shop-wall.webp">
+  <link rel="preload" as="image" href="assets/ui/title-sm.webp" media="(max-width: 700px)">
+  <link rel="preload" as="image" href="assets/ui/title.webp" media="(min-width: 701px)">
   <link rel="stylesheet" href="src/style.css?v=0.33-shop-wall">
 </head>
 <body>
@@ -86,7 +103,7 @@
       <div class="catch-card" id="catchCard" aria-live="polite" hidden>
         <div class="cc-badge" id="ccNew">NEW!</div>
         <div class="cc-showcase">
-          <div class="cc-art-wrap"><img id="ccArt" class="cc-art" src="assets/goops/gloop.webp" alt="Caught Goop" draggable="false"></div>
+          <div class="cc-art-wrap"><img id="ccArt" class="cc-art" alt="Caught Goop" draggable="false"></div>
           <div class="cc-copy">
             <div class="cc-rarity" id="ccRarity">COMMON</div>
             <div class="cc-quality" id="ccQuality">ROUGH SPECIMEN · 44/100</div>

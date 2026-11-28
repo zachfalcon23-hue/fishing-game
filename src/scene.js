@@ -37,10 +37,13 @@ const ASSETS = {
   lilyB: 'assets/env/lily_b.webp',
   ripples: 'assets/fx/water_ripples.webp',
   caustics: 'assets/fx/water_caustics.webp',
+  glow: 'assets/fx/glow.webp',
+};
+// Weather and fight effects: the scene draws without them, so they load after the start button.
+const LATE_ASSETS = {
   fog: 'assets/fx/fog_drift.webp',
   rain: 'assets/fx/rain.webp',
   bubbles: 'assets/fx/bubbles.webp',
-  glow: 'assets/fx/glow.webp',
 };
 export const GOOP_ART = (id) => `assets/goops/${id}.webp`;
 
@@ -55,14 +58,36 @@ function loadImage(src) {
 }
 
 /** Loads the environment now; Goop portraits stream in afterwards (they are only needed on a bite). */
+/**
+ * Small screens draw the whole pond at well under half the art's resolution, so they load
+ * half-size scenery (assets/env/sm/) and scale it back up once. Layout code keeps working with
+ * the original dimensions, and phones download about 60% less.
+ */
+export function useSmallArt(viewWidth, dpr) {
+  return viewWidth * Math.min(2, dpr || 1) <= 1100;
+}
+async function loadScenery(src, small) {
+  if (!small || !src.startsWith('assets/env/')) return loadImage(src);
+  let img;
+  try { img = await loadImage(src.replace('assets/env/', 'assets/env/sm/')); }
+  catch { return loadImage(src); }
+  const c = makeCanvas(img.width * 2, img.height * 2);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
 export async function loadAssets(goopIds, onProgress = () => {}) {
   const entries = Object.entries(ASSETS);
+  const small = typeof window !== 'undefined' && useSmallArt(Math.min(window.innerWidth, window.screen?.width || window.innerWidth), window.devicePixelRatio);
   let done = 0;
   const out = {};
   await Promise.all(entries.map(async ([key, src]) => {
-    try { out[key] = await loadImage(src); } catch (err) { console.warn(err.message); out[key] = null; }
+    try { out[key] = await loadScenery(src, small); } catch (err) { console.warn(err.message); out[key] = null; }
     onProgress(++done / entries.length);
   }));
+  for (const [key, src] of Object.entries(LATE_ASSETS)) loadImage(src).then((img) => { out[key] = img; }).catch(() => { out[key] = null; });
   for (const id of goopIds) loadImage(GOOP_ART(id)).then((img) => { out[`goop:${id}`] = img; }).catch(() => {});
   return out;
 }
