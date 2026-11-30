@@ -287,7 +287,7 @@
         <div class="tk-top"><h2 class="shop-title">TACKLE SHOP</h2><span class="tk-wallet"><span class="orb" aria-hidden="true"></span><b id="tkEssence">0</b></span></div>
         <canvas id="previewCanvas" class="tk-preview" width="900" height="300" aria-label="Preview of your rod, bobber, line and lure"></canvas>
         <div class="loadout" id="tkLoadout"></div>
-        <div class="tk-tabs" id="tackleTabs" role="tablist"></div>
+        <div class="tk-tabs" id="tackleTabs" role="tablist" aria-label="Tackle shelves"></div>
         <p class="sheet-tip">Browse the shelves, inspect a piece of kit, then buy or equip it. Your preview shows the rig you’ll take back to the water. Lures can be upgraded to level 3.</p>
         <div id="tackleList" class="tackle-grid"></div>
       </article>
@@ -295,7 +295,7 @@
   </section>
 
   <section class="view aquarium-view" id="aquariumView" hidden>
-    <div class="tank-tabs" id="tankTabs" role="tablist"></div>
+    <div class="tank-tabs"><div class="tank-tablist" id="tankTabs" role="tablist" aria-label="Your tanks"></div><div class="tank-tablist" id="tankNew"></div></div>
     <div class="tank-frame" id="tankFrame">
       <canvas id="tankCanvas" aria-label="Your Goop aquarium"></canvas>
       <div class="tank-hud">
