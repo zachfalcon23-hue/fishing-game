@@ -4,7 +4,7 @@ import { fightReactionPose } from '../src/scene.js';
 import {
   GOOPS, SPOTS, UPGRADES, NOTES, NOTE_REWARD, HABITAT_RESEARCH_TIERS, HABITAT_INTERACTIONS, weightedPick, encounterPool, makeFight, tickFight, pullForce,
   FishingGame, SaveStore, PHASES, CASTS_PER_TIME, conditionsMet, conditionText,
-  SPOT_BY, BAITS, SETS, RODS, SKINS, BOBBERS, LINES, LURES, CHARMS, FINDER_COST, BUDDY_TRAIN, tackleMods, QUESTS, DECOR, THEMES, tankTips, TANK_CAP, TANK_COSTS, DECOR_SLOTS, startMove, SIGNATURE, MOVE_INFO, fightReadout, stagesFor, BREAK_TIME, shoreZone, zonePool, makeBounties, bountyMatches, comboFor, LUNGE_PROFILE, PERFECT_HOOK, CLEAN_HOOK, hookTiming, isFullMoon, rollGoopSize, TRACK_WEIGHT_MULT, evaluateSpecimenQuality, SPECIMEN_GRADE_RANK, moonTideSizeExponent, lilyPetalDriftMultiplier, dockLanternWakeMultiplier,
+  SPOT_BY, BAITS, SETS, RODS, SKINS, BOBBERS, LINES, LURES, CHARMS, FINDER_COST, BUDDY_TRAIN, tackleMods, QUESTS, DECOR, THEMES, tankTips, TANK_CAP, TANK_COSTS, TANK_DEX, LEVEL_DEX, DECOR_SLOTS, startMove, SIGNATURE, MOVE_INFO, fightReadout, stagesFor, BREAK_TIME, shoreZone, zonePool, makeBounties, bountyMatches, comboFor, LUNGE_PROFILE, PERFECT_HOOK, CLEAN_HOOK, hookTiming, isFullMoon, rollGoopSize, TRACK_WEIGHT_MULT, evaluateSpecimenQuality, SPECIMEN_GRADE_RANK, moonTideSizeExponent, lilyPetalDriftMultiplier, dockLanternWakeMultiplier,
 } from '../src/game.js';
 
 function memStore(initial = null) {
@@ -18,6 +18,11 @@ function newGame(opts = {}) {
 /** Advance until the phase changes or time runs out. */
 function runUntil(g, phase, input = {}, max = 20) {
   for (let t = 0; t < max && g.phase !== phase; t += 0.05) g.update(0.05, input);
+}
+
+// fill the GoopDex to n different Goops (keeps the ones already there)
+function fillDex(g, n) {
+  for (const goop of GOOPS) { if (Object.keys(g.state.dex).length >= n) break; if (!g.state.dex[goop.id]) g.state.dex[goop.id] = { count: 1, fastest: null, best: null, shiny: 0 }; }
 }
 
 test('Old Dock lantern wake favours rare night-active residents only at night', () => {
@@ -556,7 +561,18 @@ test('upgrades cost Essence, cap at max level, and cannot be bought when broke',
   const g = newGame();
   assert.equal(g.buyUpgrade('rod'), false);
   g.state.essence = 100000;
-  for (let i = 0; i < UPGRADES.rod.cost.length; i++) assert.ok(g.buyUpgrade('rod'));
+  // past level 1, fishing progress opens each level: Essence alone can't skip it
+  for (let i = 0; i < UPGRADES.rod.cost.length; i++) {
+    const need = LEVEL_DEX[i];
+    assert.equal(g.upgradeNeed('rod'), need);
+    if (need > 0) {
+      fillDex(g, need - 1);
+      assert.equal(g.buyUpgrade('rod'), false, `level ${i + 1} needs ${need} GoopDex Goops`);
+      fillDex(g, need);
+    }
+    assert.ok(g.buyUpgrade('rod'));
+  }
+  assert.equal(g.upgradeNeed('rod'), null);
   assert.equal(g.buyUpgrade('rod'), false);
   assert.equal(g.state.gear.rod, UPGRADES.rod.cost.length);
   assert.equal(g.upgradeCost('rod'), null);
@@ -1034,7 +1050,16 @@ test('lures level up to 3 and change odds, bites, sizes and shinies', () => {
   g.state.essence = 100000;
   assert.equal(g.lureCost('spinner'), LURES.spinner.cost[0]);
   const baselineBite = g.mods().bite;
-  for (let i = 0; i < 3; i++) assert.ok(g.buyLure('spinner'));
+  assert.equal(g.lureNeed('spinner'), 0, 'level 1 is open to anyone');
+  assert.ok(g.buyLure('spinner'));
+  assert.equal(g.lureNeed('spinner'), LEVEL_DEX[1]);
+  assert.equal(g.buyLure('spinner'), false, 'level 2 waits for GoopDex progress, however much Essence');
+  assert.equal(g.state.owned.lures.spinner, 1);
+  fillDex(g, LEVEL_DEX[1]);
+  assert.ok(g.buyLure('spinner'));
+  assert.equal(g.buyLure('spinner'), false, 'level 3 needs more');
+  fillDex(g, LEVEL_DEX[2]);
+  assert.ok(g.buyLure('spinner'));
   assert.equal(g.state.owned.lures.spinner, 3);
   assert.equal(g.lureCost('spinner'), null);
   assert.equal(g.buyLure('spinner'), false, 'maxed');
@@ -1240,8 +1265,17 @@ test('multiple tanks: buy, rename, residents with a cap, decor moves between tan
   for (const id of ['coral', 'anchor', 'shrooms', 'crystals', 'castle', 'chest']) { if (!g.state.tank.decor.includes(id)) g.buyDecor(id, 0); else g.placeDecor(id, 0); }
   assert.equal(g.state.tank.tanks[0].decor.length, DECOR_SLOTS);
   assert.equal(g.buyDecor('ship', 0), false, 'no free slot');
+  g.state.essence = 100000;
+  fillDex(g, TANK_DEX[2] - 1);
+  assert.equal(g.tankNeed(), TANK_DEX[2]);
+  assert.equal(g.buyTank(), false, 'the third tank waits for GoopDex progress');
+  fillDex(g, TANK_DEX[2]);
+  assert.ok(g.buyTank());
+  assert.equal(g.buyTank(), false, 'the fourth needs more');
+  fillDex(g, TANK_DEX[3]);
   while (g.buyTank());
   assert.equal(g.state.tank.tanks.length, TANK_COSTS.length);
+  assert.equal(g.tankNeed(), null);
   assert.equal(g.tankCost(), null);
   const s = memStore(JSON.stringify(g.state)).store.load();
   assert.equal(s.tank.tanks[1].name, 'Night Tank');
