@@ -470,8 +470,9 @@ function renderShop() {
     const cost = game.upgradeCost(kind);
     const level = s.gear[kind];
     const pips = u.cost.map((_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('');
-    const btn = cost == null ? '<button disabled>MAX</button>' : `<button data-buy="${kind}" ${s.essence < cost ? 'disabled' : ''}>${cost}</button>`;
-    return `<div class="option"><span class="ico">${ICON[kind]}</span><div class="txt"><b>${u.name} · Lv ${level}/${u.cost.length}</b><small>${u.desc}</small><div class="pips">${pips}</div></div>${btn}</div>`;
+    const need = game.upgradeNeed(kind), locked = need != null && game.dexCount < need;
+    const btn = cost == null ? '<button disabled>MAX</button>' : locked ? dexLockBtn(need) : `<button data-buy="${kind}" ${s.essence < cost ? 'disabled' : ''}>${cost}</button>`;
+    return `<div class="option"><span class="ico">${ICON[kind]}</span><div class="txt"><b>${u.name} · Lv ${level}/${u.cost.length}</b><small>${u.desc}${locked ? `<br>Level ${level + 1} opens at ${need} GoopDex Goops (you have ${game.dexCount}).` : ''}</small><div class="pips">${pips}</div></div>${btn}</div>`;
   }).join('');
   setHTML('loadoutCard', loadoutHTML());
   if (view === 'shack') { renderTackle(); renderQuest(); drawRack(); }
@@ -1123,9 +1124,10 @@ function tackleCards() {
       const pips = id === 'none' ? '' : `<div class="pips">${l.cost.map((_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</div>`;
       const now = id !== 'none' && lv ? `<em class="stat up">${l.fx(l.lv[lv - 1])}</em>` : '';
       const next = id !== 'none' && lv < 3 ? `<em class="stat next">${lv ? 'Next: ' : ''}${l.fx(l.lv[lv])}</em>` : '';
-      const buy = cost != null ? `<button class="buy" data-lure-buy="${id}" ${s.essence < cost ? 'disabled' : ''}>${lv ? 'UPGRADE' : 'BUY'} · ${cost}</button>` : '';
+      const need = game.lureNeed(id), locked = need != null && game.dexCount < need;
+      const buy = cost == null ? '' : locked ? dexLockBtn(need) : `<button class="buy" data-lure-buy="${id}" ${s.essence < cost ? 'disabled' : ''}>${lv ? 'UPGRADE' : 'BUY'} · ${cost}</button>`;
       const eq = lv ? (on ? '<button class="on" disabled>EQUIPPED</button>' : `<button class="use" data-lure-eq="${id}">EQUIP</button>`) : '';
-      return `<div class="tk-card ${on ? 'equipped' : ''} ${tryOn?.kind === 'lures' && tryOn.id === id ? 'trying' : ''}" data-try="lures:${id}"><div class="tk-head"><b>${l.name}</b>${pips}</div><small>${l.desc}</small><div class="stats-row">${now}${next}</div><div class="tk-btns">${eq}${buy}</div></div>`;
+      return `<div class="tk-card ${on ? 'equipped' : ''} ${tryOn?.kind === 'lures' && tryOn.id === id ? 'trying' : ''}" data-try="lures:${id}"><div class="tk-head"><b>${l.name}</b>${pips}</div><small>${l.desc}</small><div class="stats-row">${now}${next}${locked ? dexLockNote(need, `Level ${lv + 1}`) : ''}</div><div class="tk-btns">${eq}${buy}</div></div>`;
     }).join('');
   }
   const table = TABLE[tackleTab];
@@ -1142,6 +1144,12 @@ function tackleCards() {
   }).join('');
 }
 
+// a purchase that GoopDex progress hasn't opened yet: the same button as a locked rod, with a plain-words label
+function dexLockBtn(need) {
+  return `<button disabled aria-label="Needs ${need} Goops in your GoopDex. You have ${game.dexCount}.">🔒 GOOPDEX ${need}</button>`;
+}
+const dexLockNote = (need, what) => `<em class="stat next">${what} opens at ${need} GoopDex Goops (you have ${game.dexCount})</em>`;
+
 function extrasHTML() {
   const s = game.state;
   const charms = Object.entries(CHARMS).map(([id, c]) => {
@@ -1155,8 +1163,8 @@ function extrasHTML() {
   const tc = game.trainCost();
   const buddy = `<div class="tk-card"><div class="tk-head">${bud ? `<img class="mini" src="${GOOP_ART(bud.id)}" alt="">` : '<span class="emoji">🐸</span>'}<b>Buddy Treats</b>${bud ? `<i class="cost">LV ${s.buddyLv + 1}</i>` : ''}</div><small>${bud ? `Feed ${esc(bud.name)} to make it grow: +4% Essence per level (now +${Math.round(buddyBonus(s.buddyLv) * 100)}%).` : 'Pick a buddy in the GoopDex first.'}</small><div class="pips">${BUDDY_TRAIN.map((_, i) => `<i class="${i < s.buddyLv ? 'on' : ''}"></i>`).join('')}</div><div class="tk-btns">${bud ? (tc == null ? '<button disabled>MAX</button>' : `<button class="buy" data-train ${s.essence < tc ? 'disabled' : ''}>FEED · ${tc}</button>`) : ''}</div></div>`;
   const ups = Object.entries(UPGRADES).map(([kind, u]) => {
-    const cost = game.upgradeCost(kind), level = s.gear[kind];
-    return `<div class="tk-card"><div class="tk-head"><span class="ico-s">${ICON[kind]}</span><b>${u.name}</b></div><small>${u.desc}</small><div class="pips">${u.cost.map((_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</div><div class="tk-btns">${cost == null ? '<button disabled>MAX</button>' : `<button class="buy" data-buy="${kind}" ${s.essence < cost ? 'disabled' : ''}>UPGRADE · ${cost}</button>`}</div></div>`;
+    const cost = game.upgradeCost(kind), level = s.gear[kind], need = game.upgradeNeed(kind), locked = need != null && game.dexCount < need;
+    return `<div class="tk-card"><div class="tk-head"><span class="ico-s">${ICON[kind]}</span><b>${u.name}</b></div><small>${u.desc}</small><div class="pips">${u.cost.map((_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</div><div class="tk-btns">${cost == null ? '<button disabled>MAX</button>' : locked ? dexLockBtn(need) : `<button class="buy" data-buy="${kind}" ${s.essence < cost ? 'disabled' : ''}>UPGRADE · ${cost}</button>`}</div>${locked ? `<div class="stats-row">${dexLockNote(need, `Level ${level + 1}`)}</div>` : ''}</div>`;
   }).join('');
   return `<h4 class="tk-sub">CHARMS</h4>${charms}<h4 class="tk-sub">GADGETS & BUDDY</h4>${finder}${buddy}<h4 class="tk-sub">TACKLE TUNING</h4>${ups}`;
 }
@@ -1483,6 +1491,75 @@ $('questChip').addEventListener('click', () => go('shack'));
 let tankIdx = 0;
 const curTank = () => game.state.tank.tanks[tankIdx] || game.state.tank.tanks[0];
 
+// ----- naming a tank: a sheet in the game's own style with a live brass plaque on the tank's glass
+const TANK_NAME_MAX = 18;
+const TANK_IDEAS = ['Bubble Bay', 'Goop Grotto', 'The Deep End', 'Slime Lagoon', 'Glow Garden', 'Wobble Reef', 'Drip Den', 'Lily Lounge',
+  'Shimmer Shoal', 'Puddle Palace', 'Kelp Corner', 'The Ooze Zoo', 'Night Lights', 'Snack Reef', 'Gloop Gardens', 'Tide Pool'];
+const cleanTankName = (v) => String(v ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, TANK_NAME_MAX);
+let renameIdx = 0;
+function tankIdeas(T) {
+  const out = [], add = (n) => { if (n && n.length <= TANK_NAME_MAX && n !== T.name && !out.includes(n)) out.push(n); };
+  const th = THEMES[T.theme];
+  if (th && T.theme !== 'pond') add(th.name.length <= 13 ? `${th.name} Tank` : th.name);
+  const star = T.fish.find((id) => game.state.dex[id]?.shiny) || T.fish[0];
+  if (star) add(`${goopName(star)}'s Place`);
+  const pool = TANK_IDEAS.slice();
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  for (const n of pool) { if (out.length >= 4) break; add(n); }
+  return out.slice(0, 4);
+}
+function paintRename() {
+  const inp = $('renameInput'), v = cleanTankName(inp.value), plaque = $('renamePlaque');
+  plaque.textContent = v || 'Unnamed tank';
+  plaque.classList.toggle('empty', !v);
+  const n = inp.value.length, count = $('renameCount');
+  count.textContent = `${n}/${TANK_NAME_MAX}`;
+  count.classList.toggle('full', n >= TANK_NAME_MAX);
+  $('renameSave').classList.toggle('dim', !v);   // still pressable: an empty name gets explained, not ignored
+}
+function renameError(show) {
+  $('renameErr').hidden = !show;
+  $('renameInput').setAttribute('aria-invalid', show ? 'true' : 'false');
+  if (!show) return;
+  const f = $('renameInput').parentElement;
+  f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake');
+}
+function openRename() {
+  const T = curTank();
+  renameIdx = game.state.tank.tanks.indexOf(T);
+  const th = THEMES[T.theme] || THEMES.pond, glass = $('renameGlass');
+  glass.style.setProperty('--rt-top', th.top); glass.style.setProperty('--rt-mid', th.mid); glass.style.setProperty('--rt-bot', th.bot);
+  const inp = $('renameInput');
+  inp.value = T.name;
+  renameError(false);
+  setHTML('renameIdeas', tankIdeas(T).map((n) => `<button type="button" class="rename-idea" data-idea="${esc(n)}">${esc(n)}</button>`).join(''));
+  paintRename();
+  openDialog('renameDlg');
+  // the dialog focuses its close button first: the name is what you came for
+  requestAnimationFrame(() => { inp.focus(); inp.select(); });
+}
+function saveRename() {
+  const T = game.state.tank.tanks[renameIdx], v = cleanTankName($('renameInput').value);
+  if (!v) { renameError(true); $('renameInput').focus(); sfx.warn(); return; }
+  closeDialog('renameDlg');
+  if (!T || v === T.name) return;
+  if (!game.renameTank(renameIdx, v)) return;
+  renderTank();
+  sfx.coin();
+  const label = $('tankCount').querySelector('b');
+  if (label) { label.classList.remove('renamed'); void label.offsetWidth; label.classList.add('renamed'); }
+}
+$('renameInput').addEventListener('input', () => { if (!$('renameErr').hidden && cleanTankName($('renameInput').value)) renameError(false); paintRename(); });
+$('renameForm').addEventListener('submit', (e) => { e.preventDefault(); saveRename(); });
+$('renameIdeas').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-idea]'); if (!b) return;
+  const inp = $('renameInput'); inp.value = b.dataset.idea; renameError(false); paintRename();
+  const plaque = $('renamePlaque'); plaque.classList.remove('pop'); void plaque.offsetWidth; plaque.classList.add('pop');
+  sfx.drip(); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+});
+// back to the pencil (it is drawn afresh with the tank's name)
+$('renameDlg').addEventListener('close', () => { const b = $('tankCount').querySelector('[data-rename]'); if (b && view === 'aquarium') b.focus({ preventScroll: true }); });
+
 function renderTank() {
   const s = game.state;
   if (!s.tank.tanks[tankIdx]) tankIdx = 0;
@@ -1492,9 +1569,12 @@ function renderTank() {
   const cost = game.tankCost();
   setHTML('tankTabs', s.tank.tanks.map((t, i) => `<button role="tab" data-tank="${i}" class="${i === tankIdx ? 'on' : ''}" aria-selected="${i === tankIdx}"><b>${esc(t.name)}</b><i>${t.fish.length}/${TANK_CAP}</i></button>`).join(''));
   // buying a tank is an action, not a tab, so it sits just outside the tab list
-  setHTML('tankNew', cost != null ? `<button class="new" data-newtank ${s.essence < cost ? 'disabled' : ''}>＋ NEW TANK <i>${cost}</i></button>` : '');
+  const tneed = game.tankNeed(), tlock = tneed != null && game.dexCount < tneed;
+  setHTML('tankNew', cost == null ? '' : tlock
+    ? `<button class="new" disabled aria-label="New tank: needs ${tneed} Goops in your GoopDex. You have ${game.dexCount}.">🔒 NEW TANK <i>GOOPDEX ${tneed}</i></button>`
+    : `<button class="new" data-newtank ${s.essence < cost ? 'disabled' : ''}>＋ NEW TANK <i>${cost}</i></button>`);
   const shinies = T.fish.filter((id) => s.dex[id]?.shiny).length;
-  setHTML('tankCount', `<b>${esc(T.name)}</b> <span>${T.fish.length}/${TANK_CAP}</span>${shinies ? ` <span class="sh">✦ ${shinies}</span>` : ''} <button class="rename" data-rename title="Rename tank" aria-label="Rename tank">✎</button>`);
+  setHTML('tankCount', `<b>${esc(T.name)}</b> <span>${T.fish.length}/${TANK_CAP}</span>${shinies ? ` <span class="sh">✦ ${shinies}</span>` : ''} <button class="rename" data-rename title="Rename tank" aria-label="Rename ${esc(T.name)}">✎</button>`);
   const caught = Object.keys(s.dex).length;
   $('tankEmpty').hidden = T.fish.length > 0;
   $('tankEmpty').innerHTML = caught ? 'This tank is empty.<br>Pick some residents below!' : 'Your tank is empty.<br>Catch some Goops at the pond and they’ll swim here!';
@@ -1575,11 +1655,7 @@ $('aquariumView').addEventListener('click', (e) => {
   const tb = e.target.closest('[data-tank]')?.dataset.tank;
   if (tb != null) { tankIdx = Number(tb); $('tankCard').hidden = true; sfx.step(); renderTank(); return; }
   if (e.target.closest('[data-newtank]')) { if (game.buyTank()) { tankIdx = game.state.tank.tanks.length - 1; sfx.fanfare(); bumpWallet(); renderTank(); } return; }
-  if (e.target.closest('[data-rename]')) {
-    const name = prompt('Name this tank:', curTank().name);
-    if (name != null && game.renameTank(tankIdx, name)) renderTank();
-    return;
-  }
+  if (e.target.closest('[data-rename]')) { openRename(); return; }
   const res = e.target.closest('[data-res]')?.dataset.res;
   if (res) {
     const here = game.tankOf(res) === tankIdx;

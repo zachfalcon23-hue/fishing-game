@@ -362,6 +362,23 @@
   <div class="card-foot"><small>Bounties pay out the moment you finish them. New ones every morning.</small><button id="rerollBtn2" class="mini-btn">NEW BOUNTIES</button></div>
 </dialog>
 
+<dialog id="renameDlg" class="sheet rename-sheet" aria-labelledby="renameTitle">
+  <button class="close" data-close="renameDlg" aria-label="Close">✕</button>
+  <h3 id="renameTitle">NAME THIS TANK</h3>
+  <form id="renameForm" novalidate autocomplete="off">
+    <div class="rename-glass" id="renameGlass" aria-hidden="true"><span class="rename-bubbles"><i></i><i></i><i></i></span><b class="rename-plaque" id="renamePlaque"></b></div>
+    <label class="rename-label" for="renameInput">Tank name</label>
+    <div class="rename-field">
+      <input id="renameInput" type="text" maxlength="18" spellcheck="false" autocapitalize="words" enterkeyhint="done" aria-describedby="renameHelp renameCount">
+      <span class="rename-count" id="renameCount">0/18</span>
+    </div>
+    <p class="sheet-tip" id="renameHelp">Up to 18 letters. Old Wiggs paints it on the glass.</p>
+    <p class="rename-error" id="renameErr" role="alert" hidden>Every tank needs a name. Type one, or pick an idea below.</p>
+    <div class="rename-ideas" id="renameIdeas" role="group" aria-label="Name ideas"></div>
+    <div class="rename-btns"><button type="button" class="ghost rename-cancel" data-close="renameDlg">CANCEL</button><button type="submit" class="mini-btn" id="renameSave">SAVE NAME</button></div>
+  </form>
+</dialog>
+
 <dialog id="guideDlg" class="sheet guide-sheet" aria-labelledby="guideTitle" aria-describedby="guideIntro">
   <button class="close" data-close="guideDlg" aria-label="Close guide">✕</button>
   <div class="guide-head"><span class="guide-eyebrow">OLD WIGGS’ FIELD LESSONS</span><span id="guideCount" class="guide-count">1 / 5</span></div>

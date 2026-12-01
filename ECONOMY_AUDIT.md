@@ -55,6 +55,16 @@ Generated from current source definitions: **86 Goops**, **10 spots**, 4 weather
 | Sunken Wreck (secret) | Field spinner | 8 | 7.28 | 19.75% | 2.62% | 0.27% | 30.3 | 0.99s |
 | Sunken Wreck (secret) | Abyssal hunter | 8 | 7.28 | 47.6% | 14.4% | 1.69% | 53.7 | 1.83s |
 
+## Progress locks (shared Essence)
+
+Inside the Chase Da Goop site, Goop Fishing shares the keeper's Essence, so Essence earned elsewhere can pay for fishing gear. Prices are unchanged; instead, the gear that makes an angler better waits for GoopDex progress, as rods already did:
+
+- Lures and Tackle Tuning: level 1 is open; level 2 needs 10 GoopDex Goops and level 3 needs 25 (`LEVEL_DEX`).
+- Aquarium tanks: the second is open; the third needs 20 GoopDex Goops and the fourth 40 (`TANK_DEX`).
+- Looks (rod skins, bobbers, lines, themes, decor), bait, charms and the Fish Finder stay open to anyone with the Essence.
+
+The whole shop costs about 45,000 Essence; at roughly 1,000–2,500 Essence an hour of fishing that is 20–45 hours, so prices were left alone rather than raised for every player.
+
 ## Interpretation limits
 
 - A high Rare+ share is not automatically a balance defect; the player must still meet habitat/time/weather gates and win the fight.

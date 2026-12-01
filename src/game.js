@@ -249,6 +249,11 @@ export const THEMES = {
 export const TANK_CAP = 12;          // Goops per tank
 export const DECOR_SLOTS = 6;        // decorations per tank
 export const TANK_COSTS = [0, 500, 1200, 2500];
+/* Fishing progress, not just Essence, opens the gear that makes you a better angler (rods already need GoopDex Goops):
+   lures and Tackle Tuning past level 1, and the third and fourth Aquarium tanks. Essence earned anywhere can't skip it.
+   Looks (skins, bobbers, themes, decor) stay open to anyone with the Essence. */
+export const LEVEL_DEX = [0, 10, 25];    // GoopDex Goops needed to buy level 1 / 2 / 3 of a lure or a Tackle Tuning upgrade
+export const TANK_DEX = [0, 0, 20, 40];  // GoopDex Goops needed for tank 1 (free) / 2 / 3 / 4
 const newTank = (n) => ({ name: n === 1 ? 'Main Tank' : `Tank ${n}`, theme: 'pond', decor: [], fish: [] });
 /** Daily tip jar: visitors pay to see your tank. */
 export function tankTips(dex) {
@@ -2417,9 +2422,15 @@ export class FishingGame {
   }
 
   /** Buy a lure, or upgrade one you have to its next level. Equips it. */
+  /** GoopDex Goops needed for the next level of a lure (0 when open, null when maxed). */
+  lureNeed(id) {
+    if (this.lureCost(id) == null) return null;
+    return LEVEL_DEX[this.state.owned.lures[id] || 0] || 0;
+  }
+
   buyLure(id) {
     const cost = this.lureCost(id);
-    if (cost == null || this.state.essence < cost) return false;
+    if (cost == null || this.state.essence < cost || this.dexCount < this.lureNeed(id)) return false;
     this.state.essence -= cost;
     const lv = (this.state.owned.lures[id] || 0) + 1;
     this.state.owned.lures[id] = lv;
@@ -2515,9 +2526,15 @@ export class FishingGame {
     return u && level < u.cost.length ? u.cost[level] : null;
   }
 
+  /** GoopDex Goops needed for the next level of a Tackle Tuning upgrade (0 when open, null when maxed). */
+  upgradeNeed(kind) {
+    if (this.upgradeCost(kind) == null) return null;
+    return LEVEL_DEX[this.state.gear[kind]] || 0;
+  }
+
   buyUpgrade(kind) {
     const cost = this.upgradeCost(kind);
-    if (cost == null || this.state.essence < cost) return false;
+    if (cost == null || this.state.essence < cost || this.dexCount < this.upgradeNeed(kind)) return false;
     this.state.essence -= cost;
     this.state.gear[kind] += 1;
     this.message = `${UPGRADES[kind].name} upgraded to level ${this.state.gear[kind]}!`;
@@ -2619,10 +2636,12 @@ export class FishingGame {
   }
 
   tankCost() { const n = this.state.tank.tanks.length; return n < TANK_COSTS.length ? TANK_COSTS[n] : null; }
+  /** GoopDex Goops needed for the next tank (0 when open, null when you have them all). */
+  tankNeed() { const n = this.state.tank.tanks.length; return n < TANK_DEX.length ? TANK_DEX[n] : null; }
 
   buyTank() {
     const cost = this.tankCost(), s = this.state;
-    if (cost == null || s.essence < cost) return false;
+    if (cost == null || s.essence < cost || this.dexCount < this.tankNeed()) return false;
     s.essence -= cost;
     s.tank.tanks.push(newTank(s.tank.tanks.length + 1));
     this.emit('decor', { tank: s.tank.tanks.length - 1, bought: true });
