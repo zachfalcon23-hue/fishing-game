@@ -2002,3 +2002,18 @@ body {
   .rename-bubbles { display: none; }
   .rename-plaque.pop, .rename-field.shake, .tank-count b.renamed { animation: none; }
 }
+
+/* Music toggle: struck through when off. */
+#musicBtn { position: relative; }
+#musicBtn.off { opacity: .55; }
+#musicBtn.off::before { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }
+
+/* The weather chip doubles as a clock: its rim fills as this part of the day passes. */
+#weatherTag { position: relative; --clock: 0%; }
+#weatherTag::before {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(#fff27a var(--clock), rgba(255, 255, 255, .12) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#weatherTag .front { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #fff27a; white-space: nowrap; }

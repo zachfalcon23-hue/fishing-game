@@ -1,12 +1,13 @@
 import {
   MOVE_INFO, fightReadout, GOOPS, SPOTS, SPOT_BY, UPGRADES, NOTES, PHASES, BAITS, SETS, TASTES, MOON, REROLL_COST, WEATHER,
   RODS, SKINS, BOBBERS, LINES, LURES, CHARMS, FINDER_COST, BUDDY_TRAIN, buddyBonus, QUESTS, DECOR, THEMES, TANK_CAP, DECOR_SLOTS,
-  HABITAT_RESEARCH_TIERS, HABITAT_INTERACTIONS, FishingGame, conditionText, tasteBait, coachTip,
+  HABITAT_RESEARCH_TIERS, HABITAT_INTERACTIONS, FishingGame, conditionText, tasteBait, coachTip, RANK,
 } from './game.js';
 import { Scene, loadAssets, GOOP_ART, SPOT_X, SPOT_GAP, WORLD_MIN, WORLD_MAX, CLUE_X, toShore, fromShore } from './scene.js';
 import { Sfx } from './audio.js';
 import { Tank } from './aquarium.js';
 import { SessionTelemetry, downloadJSONFile } from './telemetry.js';
+import { SOUND_SPOTS } from './soundscape.js';
 import { HOLLOW, moveHollowPlayer, nearbyHollowDiscovery, sanitizeHollowSave } from './exploration.js';
 
 const $ = (id) => document.getElementById(id);
@@ -199,6 +200,7 @@ const ICON = {
   lure: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4"/><ellipse cx="12" cy="11" rx="4" ry="5"/><path d="M12 16v2a3 3 0 1 1-3 3"/></svg>',
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14"/></svg>',
   board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20l2-4M17 20l-2-4M7 8h6M7 12h10"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
   soundOn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></svg>',
   soundOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9l5 5M22 9l-5 5"/></svg>',
 };
@@ -733,7 +735,11 @@ function render(dt) {
   setText('phaseTag', walking ? 'WALKING' : PHASE_TAG[p]);
   $('phaseTag').className = `chip phase ${walking ? '' : PHASE_CLASS[p] || ''}`;
   const w = game.state.weather;
-  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>`);
+  const front = game.front;
+  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>${front ? `<em class="front">${FRONT_SIGN[front.weather].short}</em>` : ''}`);
+  // The ring round the tag fills as this part of the day passes.
+  const clock = Math.round((game.state.clock || 0) * 100);
+  if (clock !== shownClock) { shownClock = clock; $('weatherTag').style.setProperty('--clock', `${clock}%`); $('weatherTag').title = `${game.timeOfDay}: ${clock}% gone${front ? `. ${FRONT_SIGN[front.weather].long}` : ''}`; }
   pumpNotes();
   if (game.message !== lastMessage) {
     lastMessage = game.message;
@@ -895,6 +901,14 @@ function addCatchProgress(amount, milestone) {
   pendingCatch.bonusEssence = (pendingCatch.bonusEssence || 0) + bonus;
   if (milestone) pendingCatch.progressMilestones.push(milestone);
 }
+let shownClock = -1;
+/** What you would notice on the shore before each kind of weather arrives. */
+const FRONT_SIGN = {
+  clear: { short: 'Clearing', long: 'A break in the clouds. The sky is clearing.' },
+  rain: { short: 'Rain soon', long: 'The air smells of rain. Clouds are gathering.' },
+  fog: { short: 'Fog soon', long: 'The far shore is going soft. Fog is rolling in.' },
+  storm: { short: 'Storm soon', long: 'Thunder, far off. A storm is on its way.' },
+};
 function handleEvents() {
   for (const e of game.events.splice(0)) {
     scene?.onEvent(e, game);
@@ -957,6 +971,7 @@ function handleEvents() {
       case 'bait': sfx.note(); lastLists = ''; break;
       case 'baitOut': notify(`Out of ${BAITS[d.bait].name} — back to worms. Restock in the bait box.`, 3000); lastLists = ''; break;
       case 'buddy': sfx.discover(); lastLists = ''; break;
+      case 'front': notify(`${{ clear: '🌤️', rain: '🌧️', fog: '🌫️', storm: '⛈️' }[d.weather]} ${FRONT_SIGN[d.weather].long}`, 3600); break;
       case 'discover':
         sfx.discover(); lastLists = '';
         setTimeout(() => { if (scene && game.here && game.state.spot === d.spot) { snaps[d.spot] = scene.snapshot(360); lastLists = ''; } }, 1600);
@@ -1693,13 +1708,13 @@ $('eventTag').addEventListener('click', (event) => {
 
 let last = null;
 let clickTimer = 0;
-let ambientTimer = 2;
 let sessionRefresh = 0;
 function loop(ts) {
   const dt = last == null ? 0 : Math.min(0.08, (ts - last) / 1000);
   last = ts;
   updateWalk(dt);
   game.update(dt, { reel: reelHeld || tapLatch, steer: steerLatch });
+  if ($('loader').classList.contains('gone')) game.passTime(dt); // the day goes on while you explore
   sessionTelemetry.observe(game);
   sessionRefresh -= dt;
   if (sessionRefresh <= 0) { renderSessionTelemetry(); sessionRefresh = 0.5; }
@@ -1718,19 +1733,16 @@ function loop(ts) {
   }
   if (game.fight?.warn && !game.fight._warned) { game.fight._warned = true; sfx.warn(); }
   if (game.fight && !game.fight.warn) game.fight._warned = false;
-  // ambience: crickets/rain, the waterfall's roar, birds by day and drips in the caves
-  const night = game.timeOfDay === 'Night' || game.timeOfDay === 'Dusk';
-  sfx.setAmbience({ night, rain: ['rain', 'storm'].includes(game.state.weather) ? game.state.weather : null });
-  const near = (id, r = SPOT_GAP) => Math.max(0, 1 - Math.abs(walker.x - SPOT_X[id]) / r);
-  sfx.setPlace({ falls: Math.max(near('falls'), near('cave') * 0.7) });
-  ambientTimer -= dt;
-  if (ambientTimer <= 0) {
-    ambientTimer = 1.5 + Math.random() * 3;
-    const caves = Math.max(near('cave'), near('grotto'));
-    if (caves > 0.3 && Math.random() < caves) sfx.drip();
-    else if (!night && game.state.weather === 'clear' && Math.random() < 0.6) sfx.bird();
-    else if (game.spotUnlocked('sandbar') && near('sandbar') > 0.4) sfx.wave();
-  }
+  // The living soundscape and score follow where you stand, the hour, the weather and the fight.
+  const near = {};
+  for (const id of SOUND_SPOTS) if (id in SPOT_X) near[id] = view === 'pond' && !hollow.active ? Math.max(0, 1 - Math.abs(walker.x - SPOT_X[id]) / SPOT_GAP) : 0;
+  if (hollow.active) near.reeds = 1;
+  const f = game.phase === PHASES.FIGHT ? game.fight : null;
+  sfx.updateWorld(dt, {
+    place: view, time: game.timeOfDay, weather: game.state.weather, near, front: game.front,
+    frenzy: !!game.state.frenzy, fighting: !!f,
+    fight: f ? { tension: f.tension, rank: RANK[f.goop?.rarity] ?? 0, stage: Math.max(0, (f.stage || 1) - 1), move: f.move?.type || null } : null,
+  });
   render(dt);
   requestAnimationFrame(loop);
 }
@@ -1856,7 +1868,7 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = false; if (performance.now() - pressAt.keyLeft < TAP_MS - 60) tapWalk(-1); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = false; if (performance.now() - pressAt.keyRight < TAP_MS - 60) tapWalk(1); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { release(); keys.left = keys.right = false; } last = null; });
+document.addEventListener('visibilitychange', () => { sfx.setHidden(document.hidden); if (document.hidden) { release(); keys.left = keys.right = false; } last = null; });
 
 function openMap() {
   renderMap();
@@ -1983,6 +1995,9 @@ $('resetBtn').addEventListener('click', () => { if (confirm('Reset your GoopDex,
 function toggleMute() { sfx.unlock(); sfx.setMuted(!sfx.muted); paintMute(); }
 function paintMute() { const b = $('muteBtn'); b.innerHTML = sfx.muted ? ICON.soundOff : ICON.soundOn; b.setAttribute('aria-pressed', String(sfx.muted)); }
 $('muteBtn').addEventListener('click', toggleMute);
+function paintMusic() { const b = $('musicBtn'); b.innerHTML = ICON.music; b.classList.toggle('off', sfx.musicOff); b.setAttribute('aria-pressed', String(!sfx.musicOff)); b.title = sfx.musicOff ? 'Music is off' : 'Music is on'; }
+$('musicBtn').addEventListener('click', () => { sfx.unlock(); sfx.setMusicOff(!sfx.musicOff); paintMusic(); });
+paintMusic();
 $('mapBtn').innerHTML = ICON.map;
 paintMute();
 
@@ -2014,7 +2029,7 @@ async function boot() {
     sfx.catch(GOOPS.find((g) => g.id === pendingCatch.goop)?.rarity, pendingCatch.shiny);
     pendingCatch = null;
   };
-  scene.onThunder = () => sfx.thunder();
+  scene.onThunder = (far) => sfx.thunder(far);
   tank = new Tank($('tankCanvas'), assets, scene);
   tank.sync(game.state, 0);
   const exploreBtn = document.createElement('button');
