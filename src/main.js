@@ -1,13 +1,17 @@
 import {
   MOVE_INFO, fightReadout, GOOPS, SPOTS, SPOT_BY, UPGRADES, NOTES, PHASES, BAITS, SETS, TASTES, MOON, REROLL_COST, WEATHER,
   RODS, SKINS, BOBBERS, LINES, LURES, CHARMS, FINDER_COST, BUDDY_TRAIN, buddyBonus, QUESTS, DECOR, THEMES, TANK_CAP, DECOR_SLOTS,
-  HABITAT_RESEARCH_TIERS, HABITAT_INTERACTIONS, FishingGame, conditionText, tasteBait, coachTip,
+  HABITAT_RESEARCH_TIERS, HABITAT_INTERACTIONS, FishingGame, conditionText, tasteBait, coachTip, RANK,
 } from './game.js';
 import { Scene, loadAssets, GOOP_ART, SPOT_X, SPOT_GAP, WORLD_MIN, WORLD_MAX, CLUE_X, toShore, fromShore } from './scene.js';
 import { Sfx } from './audio.js';
 import { Tank } from './aquarium.js';
 import { SessionTelemetry, downloadJSONFile } from './telemetry.js';
-import { HOLLOW, moveHollowPlayer, nearbyHollowDiscovery, sanitizeHollowSave } from './exploration.js';
+import { TRUST_LEVELS } from './trust.js';
+import { TALES, TALE_REWARD } from './wiggs.js';
+import { SOUND_SPOTS } from './soundscape.js';
+import { HOLLOW, sanitizeHollowSave } from './exploration.js';
+import { HollowView } from './hollow.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('gameCanvas');
@@ -30,141 +34,27 @@ const held = { left: false, right: false, drag: 0 };
 const pressAt = { left: 0, right: 0, keyLeft: 0, keyRight: 0 };
 const walker = { x: fromShore(game.state.shore ?? 0), v: 0, target: null, step: 0 };
 const HOLLOW_SAVE_KEY = 'goop-fishing-reedbed-hollow-v1';
-const hollowSaved = (() => { try { return sanitizeHollowSave(JSON.parse(localStorage.getItem(HOLLOW_SAVE_KEY) || 'null')); } catch { return sanitizeHollowSave(null); } })();
-const hollow = { ...hollowSaved, active: false, returnX: fromShore(game.state.shore ?? 0), input: { x: 0, y: 0 }, prompt: null, canvas: null, ctx: null, lastSaved: { ...hollowSaved.position } };
- // Import discoveries made before the Field Journal integration into the main save.
-for (const id of hollow.discovered) {
-  const discovery = HOLLOW.discoveries.find((item) => item.id === id);
-  if (discovery) game.recordExplorationNote(discovery);
-}
-function saveHollow() {
-  try { localStorage.setItem(HOLLOW_SAVE_KEY, JSON.stringify({ position: hollow.position, discovered: hollow.discovered })); hollow.lastSaved = { ...hollow.position }; } catch { /* exploration remains playable when storage is unavailable */ }
-}
-function buildHollowOverlay() {
-  if (hollow.canvas) return;
-  const overlay = document.createElement('div');
-  overlay.id = 'hollowOverlay';
-  overlay.innerHTML = `
-    <canvas aria-label="Reedbed Hollow exploration area"></canvas>
-    <div class="hollow-head"><div><small>NORTH POND · SIDE TRAIL</small><b>REEDBED HOLLOW</b></div><span id="hollowCount">0 / ${HOLLOW.discoveries.length} NOTES</span></div>
-    <div class="hollow-note" id="hollowNote">Follow the trail. Look closely — the reeds hide more than fish.</div>
-    <div class="hollow-actions"><button type="button" data-hollow-exit>↩ RETURN TO POND</button><button type="button" data-hollow-interact id="hollowInteract" disabled>🔎 INVESTIGATE</button></div>
-    <div class="hollow-pad" aria-label="Movement controls">
-      <button type="button" data-hollow-dir="up" aria-label="Walk up">▲</button>
-      <div><button type="button" data-hollow-dir="left" aria-label="Walk left">◀</button><button type="button" data-hollow-dir="down" aria-label="Walk down">▼</button><button type="button" data-hollow-dir="right" aria-label="Walk right">▶</button></div>
-    </div>`;
-  sceneEl.appendChild(overlay);
-  hollow.canvas = overlay.querySelector('canvas');
-  hollow.ctx = hollow.canvas.getContext('2d');
-  overlay.querySelector('[data-hollow-exit]').addEventListener('click', exitHollow);
-  overlay.querySelector('[data-hollow-interact]').addEventListener('click', interactHollow);
-  for (const button of overlay.querySelectorAll('[data-hollow-dir]')) {
-    const dir = button.dataset.hollowDir;
-    const vector = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[dir];
-    const down = (e) => { e.preventDefault(); hollow.input.x = vector[0]; hollow.input.y = vector[1]; button.setPointerCapture?.(e.pointerId); };
-    const up = () => { hollow.input.x = 0; hollow.input.y = 0; };
-    button.addEventListener('pointerdown', down);
-    button.addEventListener('pointerup', up);
-    button.addEventListener('pointercancel', up);
-    button.addEventListener('lostpointercapture', up);
-  }
-  const style = document.createElement('style');
-  style.textContent = `
-    .side-btn[hidden]{display:none!important}
-    #hollowOverlay{position:absolute;inset:0;z-index:12;display:none;overflow:hidden;background:#183b2c;color:#f2ffe9;font-family:var(--body);touch-action:none}
-    .scene.exploring #hollowOverlay{display:block}
-    .scene.exploring>#gameCanvas,.scene.exploring>.hud-top,.scene.exploring>.hud-left,.scene.exploring>.side-btns,.scene.exploring>.minimap,.scene.exploring>.toast,.scene.exploring>.walk-hint,.scene.exploring>.move-prompt,.scene.exploring>.fight-hud,.scene.exploring>.catch-card{visibility:hidden}
-    #hollowOverlay canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-    .hollow-head{position:absolute;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none;text-shadow:0 2px 5px #10251b}
-    .hollow-head small{display:block;font-size:9px;letter-spacing:.17em;font-weight:900;color:#d4f2bd}
-    .hollow-head b{display:block;font:24px var(--display);letter-spacing:.04em;color:#f1ffbd}
-    .hollow-head span{padding:7px 11px;border:1px solid #c5e6a7;border-radius:99px;background:#102c24cc;font-size:10px;font-weight:900}
-    .hollow-note{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(470px,58%);padding:10px 14px;border:1px solid #c5e6a7aa;border-radius:14px;background:#102c24df;text-align:center;font-size:12px;line-height:1.4;box-shadow:0 8px 22px #08160e88;pointer-events:none}
-    .hollow-actions{position:absolute;right:14px;bottom:14px;display:flex;gap:8px}
-    .hollow-actions button,.hollow-pad button{border:1px solid #d8efb5;border-radius:12px;background:#183c2deF;color:#f5ffd9;font:900 11px var(--body);padding:10px 13px;box-shadow:0 3px 0 #0b2017;touch-action:none}
-    .hollow-actions button:disabled{opacity:.4}
-    .hollow-pad{position:absolute;left:12px;bottom:12px;display:grid;justify-items:center;gap:4px}
-    .hollow-pad>div{display:flex;gap:4px}
-    .hollow-pad button{width:42px;height:38px;padding:0;font-size:16px}
-    @media(max-width:650px){.hollow-head{top:7px;left:8px;right:8px}.hollow-head b{font-size:18px}.hollow-head small{font-size:7px}.hollow-head span{font-size:8px;padding:5px 7px}.hollow-note{bottom:100px;width:calc(100% - 20px);font-size:10px;padding:7px 9px}.hollow-actions{right:8px;bottom:10px;flex-direction:column}.hollow-actions button{font-size:9px;padding:8px}.hollow-pad{left:8px;bottom:8px}.hollow-pad button{width:34px;height:32px}}
-  `;
-  document.head.appendChild(style);
-}
+/** Reedbed Hollow is built the first time you walk in. */
+let hollow = null;
+const inHollow = () => !!hollow?.active;
+// Discoveries from the first version of the Hollow lived in their own save; bring them across once.
+try {
+  const old = JSON.parse(localStorage.getItem(HOLLOW_SAVE_KEY) || 'null');
+  if (old && !game.state.hollow.discovered.length) game.state.hollow.discovered = sanitizeHollowSave(old).discovered;
+  if (old) { game.saveStore.save(game.state); localStorage.removeItem(HOLLOW_SAVE_KEY); }
+} catch { /* the Hollow simply starts fresh */ }
+for (const d of HOLLOW.discoveries) if (game.state.hollow.discovered.includes(d.id)) game.recordExplorationNote(d);
 function enterHollow() {
-  if (game.busy || !game.spotUnlocked('reeds') || Math.abs(walker.x - SPOT_X.reeds) > 360) return;
-  buildHollowOverlay();
-  hollow.returnX = walker.x;
-  hollow.active = true;
-  hollow.input.x = hollow.input.y = 0;
-  sceneEl.classList.add('exploring');
-  $('hollowCount').textContent = `${hollow.discovered.length} / ${HOLLOW.discoveries.length} NOTES`;
-  sfx.step();
-}
-function exitHollow() {
-  hollow.active = false;
-  hollow.input.x = hollow.input.y = 0;
-  sceneEl.classList.remove('exploring');
-  walker.x = hollow.returnX;
-  walker.v = 0; walker.target = null;
-  game.setShore(toShore(walker.x));
-  saveHollow();
-  if (hollow.discovered.length) notify(`Reedbed Hollow field notes: ${hollow.discovered.length} / ${HOLLOW.discoveries.length} discoveries recorded.`, 3000);
-  sfx.step();
-}
-function interactHollow() {
-  if (!hollow.prompt) return;
-  if (!hollow.discovered.includes(hollow.prompt.id)) {
-    const recorded = game.recordExplorationNote(hollow.prompt);
-    if (!recorded) {
-      notify('The Field Journal could not record this discovery. Your exploration progress is still available.', 2800);
-      return;
-    }
-    hollow.discovered.push(hollow.prompt.id);
-    saveHollow();
-    $('hollowNote').textContent = `FIELD NOTE · ${hollow.prompt.title}: ${hollow.prompt.note}`;
-    $('hollowCount').textContent = `${hollow.discovered.length} / ${HOLLOW.discoveries.length} NOTES`;
-    renderNotes();
-    sfx.note();
-  } else {
-    $('hollowNote').textContent = hollow.prompt.note;
+  if (game.busy || !scene || !game.spotUnlocked('reeds') || Math.abs(walker.x - SPOT_X.reeds) > 360) return;
+  if (!hollow) {
+    hollow = new HollowView({ el: sceneEl, game, scene, sfx, onNote: () => renderNotes(),
+      onWalk: () => { if (game.phase !== PHASES.CAUGHT) return; if (!game.letGo()) game.settle('Back to the boardwalk.'); $('catchCard').hidden = true; }, onExit: () => { sceneEl.classList.remove('exploring'); walker.v = 0; walker.target = null; $('catchCard').hidden = true; lastLists = ''; sfx.step(); requestAnimationFrame(() => scene.resize()); } });
+    if (window.__goop) window.__goop.hollow = hollow;
   }
-  renderHollow();
-}
-function renderHollow() {
-  if (!hollow.active || !hollow.canvas) return;
-  const rect = sceneEl.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.max(1, Math.round(rect.width * dpr)), h = Math.max(1, Math.round(rect.height * dpr));
-  if (hollow.canvas.width !== w || hollow.canvas.height !== h) { hollow.canvas.width = w; hollow.canvas.height = h; }
-  const g = hollow.ctx, cw = rect.width, ch = rect.height;
-  g.setTransform(dpr,0,0,dpr,0,0);
-  const cameraX = Math.max(cw/2, Math.min(HOLLOW.width-cw/2, hollow.position.x));
-  const cameraY = Math.max(ch/2, Math.min(HOLLOW.height-ch/2, hollow.position.y));
-  const sx = (x) => x-cameraX+cw/2, sy = (y) => y-cameraY+ch/2;
-  const sky = g.createLinearGradient(0,0,0,ch); sky.addColorStop(0,'#79a88a'); sky.addColorStop(.55,'#46765a'); sky.addColorStop(1,'#244b38');
-  g.fillStyle=sky;g.fillRect(0,0,cw,ch);
-  // distant tree canopy and layered marsh floor
-  for(let i=0;i<42;i++){const x=(i*173+91)%HOLLOW.width,y=(i*97+43)%HOLLOW.height;const px=sx(x),py=sy(y);if(px<-100||px>cw+100||py<-100||py>ch+100)continue;g.fillStyle=i%3?'#315b3e':'#3d7048';g.beginPath();g.arc(px,py,42+(i%4)*9,0,Math.PI*2);g.fill();g.fillStyle='#73965a';g.globalAlpha=.18;g.beginPath();g.arc(px-12,py-14,22,0,Math.PI*2);g.fill();g.globalAlpha=1;}
-  // shallow water pools flanking the trail
-  for(const [x,y,rx,ry] of [[300,560,210,95],[1120,850,190,130],[1500,720,210,105],[1450,230,160,75]]){g.fillStyle='#397d78';g.beginPath();g.ellipse(sx(x),sy(y),rx,ry,0,0,Math.PI*2);g.fill();g.strokeStyle='#9bd2ae';g.globalAlpha=.3;g.lineWidth=3;g.stroke();g.globalAlpha=1;}
-  // trail base and packed-earth center, including both branches
-  for(const path of HOLLOW.paths){g.beginPath();path.forEach(([x,y],i)=>i?g.lineTo(sx(x),sy(y)):g.moveTo(sx(x),sy(y)));g.lineCap='round';g.lineJoin='round';g.strokeStyle='#352f25';g.lineWidth=HOLLOW.corridor*2.1;g.stroke();g.strokeStyle='#b69a68';g.lineWidth=HOLLOW.corridor*1.72;g.stroke();g.strokeStyle='#d2b982';g.lineWidth=HOLLOW.corridor*1.2;g.stroke();g.strokeStyle='#9b835c';g.lineWidth=3;g.setLineDash([12,18]);g.stroke();g.setLineDash([]);}
-  // reeds and stones make the path edges legible
-  for(let i=0;i<70;i++){const x=(i*137+230)%HOLLOW.width,y=(i*191+170)%HOLLOW.height;if(!HOLLOW.paths.some(path=>path.slice(1).some((b,j)=>{const a=path[j],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)));const distance=Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);return distance>HOLLOW.corridor+12&&distance<180;})))continue;const px=sx(x),py=sy(y);g.strokeStyle=i%2?'#b0c66a':'#6d9b4e';g.lineWidth=3;g.beginPath();for(let j=0;j<3;j++){g.moveTo(px,py);g.quadraticCurveTo(px+(j-1)*9-8,py-17,px+(j-1)*14,py-35-(i%4)*4);}g.stroke();}
-  // authored points of interest
-  for(const item of HOLLOW.discoveries){const x=sx(item.x),y=sy(item.y),found=hollow.discovered.includes(item.id);g.fillStyle=found?'#c7e6a4':'#ffe58a';g.globalAlpha=found?.38:.95;g.beginPath();g.arc(x,y,found?13:19,0,Math.PI*2);g.fill();g.globalAlpha=1;g.strokeStyle='#263e2a';g.lineWidth=4;g.stroke();g.font='bold 22px sans-serif';g.textAlign='center';g.fillStyle='#182c20';g.fillText(({ 'trail-marker':'⚑','lost-satchel':'🎒','hidden-pool':'◉','lookout':'⌖' })[item.id],x,y+7);if(!found){g.font='900 13px sans-serif';g.fillStyle='#fff';g.fillText(item.title.toUpperCase(),x,y-30);}}
-  // player shadow and character
-  const px=sx(hollow.position.x),py=sy(hollow.position.y);
-  g.fillStyle='#10251b88';g.beginPath();g.ellipse(px,py+17,18,8,0,0,Math.PI*2);g.fill();
-  g.fillStyle='#9bf36b';g.beginPath();g.arc(px,py,14,0,Math.PI*2);g.fill();g.strokeStyle='#183b22';g.lineWidth=4;g.stroke();g.fillStyle='#102b20';g.beginPath();g.arc(px-5,py-3,2.2,0,Math.PI*2);g.arc(px+5,py-3,2.2,0,Math.PI*2);g.fill();
-  hollow.prompt=nearbyHollowDiscovery(hollow.position);
-  const btn=$('hollowInteract');btn.disabled=!hollow.prompt;btn.textContent=hollow.prompt?(hollow.discovered.includes(hollow.prompt.id)?'📖 READ FIELD NOTE':'🔎 INVESTIGATE'):'🔎 NO DISCOVERY NEARBY';
-}
-function updateHollow(dt) {
-  if (!hollow.active) return;
-  hollow.position=moveHollowPlayer(hollow.position,hollow.input,dt);
-  if (Math.hypot(hollow.position.x-hollow.lastSaved.x,hollow.position.y-hollow.lastSaved.y)>70) saveHollow();
-  if (hollow.prompt) hollow.prompt=nearbyHollowDiscovery(hollow.position);
-  renderHollow();
+  $('catchCard').hidden = true;
+  sceneEl.classList.add('exploring');
+  hollow.enter();
+  sfx.step();
 }
 
 const WALK_SPEED = 950;
@@ -174,15 +64,6 @@ const snaps = {};
 const SECRETS = ['sandbar', 'cave', 'wreck'];
 const SPOT_ICON = { sandbar: '🌙', dock: '⚓', lily: '🪷', reeds: '🌾', boulder: '🪨', falls: '💧', cave: '💎', grotto: '🍄', deep: '🌀', wreck: '🛶' };
 const HABITAT_EVENT_BY_ID = new Map(HABITAT_INTERACTIONS.map((interaction) => [interaction.id, interaction]));
-const WIGGS = [
-  '“Bait matters, kid. Match what they like to eat and they’ll come running.”',
-  '“Keep the needle in the green and don’t let go. The longer you hold it, the faster they tire.”',
-  '“See a big Goop flash red? Let off the reel. Fighting a lunge head-on never works.”',
-  '“Hook ’em the instant the bobber dips. A clean hook is half the fight.”',
-  '“Full moon every fifth night. The legends get restless.”',
-  '“Feeding frenzies don’t last. When you see the water boil, go!”',
-  '“You don’t have to stand on a spot to fish, you know. Cast anywhere along the shore.”',
-];
 
 // ---------- icons ----------
 
@@ -199,6 +80,7 @@ const ICON = {
   lure: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4"/><ellipse cx="12" cy="11" rx="4" ry="5"/><path d="M12 16v2a3 3 0 1 1-3 3"/></svg>',
   map: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14"/></svg>',
   board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20l2-4M17 20l-2-4M7 8h6M7 12h10"/></svg>',
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>',
   soundOn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4zM16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></svg>',
   soundOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9l5 5M22 9l-5 5"/></svg>',
 };
@@ -416,6 +298,7 @@ function renderSpots() {
 
 function renderNotes() {
   const found = game.state.notes;
+  renderTrust();
   setText('notesCount', `${found.length} / ${NOTES.length}`);
   setText('shinies', game.state.stats.shiny);
   $('noteList').innerHTML = found.length
@@ -727,13 +610,17 @@ function renderSessionTelemetry() {
 }
 function render(dt) {
   const exploreBtn = $('exploreBtn');
-  if (exploreBtn) exploreBtn.hidden = hollow.active || !game.spotUnlocked('reeds') || Math.abs(walker.x - SPOT_X.reeds) > 360 || game.busy;
+  if (exploreBtn) exploreBtn.hidden = inHollow() || !game.spotUnlocked('reeds') || Math.abs(walker.x - SPOT_X.reeds) > 360 || game.busy;
   const p = game.phase;
   const walking = Math.abs(walker.v) > 30;
   setText('phaseTag', walking ? 'WALKING' : PHASE_TAG[p]);
   $('phaseTag').className = `chip phase ${walking ? '' : PHASE_CLASS[p] || ''}`;
   const w = game.state.weather;
-  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>`);
+  const front = game.front;
+  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>${front ? `<em class="front">${FRONT_SIGN[front.weather].short}</em>` : ''}`);
+  // The ring round the tag fills as this part of the day passes.
+  const clock = Math.round((game.state.clock || 0) * 100);
+  if (clock !== shownClock) { shownClock = clock; $('weatherTag').style.setProperty('--clock', `${clock}%`); $('weatherTag').title = `${game.timeOfDay}: ${clock}% gone${front ? `. ${FRONT_SIGN[front.weather].long}` : ''}`; }
   pumpNotes();
   if (game.message !== lastMessage) {
     lastMessage = game.message;
@@ -868,15 +755,53 @@ function showCatchCard(c) {
   if (c.progressMilestones?.length) progression.push(...c.progressMilestones.map((item) => item.toUpperCase()));
   if (c.qualityRecord) progression.push(`NEW ${specimen.grade.toUpperCase()} QUALITY RECORD · ${specimen.score}/100`);
   $('ccProgress').textContent = progression.join(' · ');
+  if (c.friend) progression.unshift(`♥ AN OLD FRIEND · ${c.friend.from} → ${c.size} CM · MET ${c.friend.times + 1} TIMES`);
+  $('ccProgress').textContent = progression.join(' · ');
+  card.classList.toggle('is-friend', !!c.friend);
+  renderChoice();
   const badge = $('ccNew');
-  badge.hidden = !(c.firstTime || c.record || c.shiny || c.qualityRecord);
-  badge.textContent = c.firstTime ? 'NEW!' : c.shiny ? 'SHINY!' : c.qualityRecord ? 'QUALITY!' : 'RECORD!';
+  badge.hidden = !(c.friend || c.firstTime || c.record || c.shiny || c.qualityRecord);
+  badge.textContent = c.friend ? '♥' : c.firstTime ? 'NEW!' : c.shiny ? 'SHINY!' : c.qualityRecord ? 'QUALITY!' : 'RECORD!';
   const habitatId = c.research?.spot && SPOT_BY[c.research.spot] ? c.research.spot : game.spot.id;
   const habitat = SPOT_BY[habitatId] || game.spot;
   const p = game.spotProgress(habitatId);
   $('ccHint').textContent = `${habitat.name}: ${p.found}/${p.total} found · cast again or walk on`;
   card.hidden = false;
   card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+}
+
+/** Let go, keep, or hang it on the wall. Casting again lets it go. */
+function renderChoice() {
+  const c = game.choice, el = $('ccChoice');
+  el.hidden = !c && !inHollow();
+  if (!c) { el.innerHTML = '<button type="button" class="ch" data-choice="ok"><b>CARRY ON</b></button>'; return; }
+  const swap = c.swap ? goopName(c.swap.goop) : null;
+  el.innerHTML = `<button type="button" class="ch go" data-choice="go"><b>LET GO</b><span>♥ +${c.trust} trust</span></button>`
+    + `<button type="button" class="ch keep" data-choice="keep"><b>KEEP</b><span>+${c.keep} Essence</span></button>`
+    + (c.mount ? `<button type="button" class="ch mount" data-choice="mount"><b>MOUNT</b><span>${swap ? `replaces ${esc(swap)}` : '+2% Essence'}</span></button>` : '');
+}
+for (const type of ['pointerdown', 'pointerup']) $('ccChoice').addEventListener(type, (e) => e.stopPropagation());
+$('ccChoice').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const what = e.target.closest('[data-choice]')?.dataset.choice;
+  if (!what) return;
+  sfx.unlock();
+  if ({ ok: () => { game.settle('Back to the boardwalk.'); return true; }, go: () => game.letGo(), keep: () => game.keepCatch(), mount: () => game.mountCatch() }[what]()) { $('catchCard').hidden = true; (inHollow() ? hollow.canvas : $('castBtn')).focus({ preventScroll: true }); }
+});
+
+function renderTrust() {
+  const t = game.trust, s = game.state;
+  const friends = [...s.friends].sort((a, b) => b.times - a.times || b.size - a.size).slice(0, 6);
+  setHTML('trustCard', `<div class="trust-head"><h2>POND TRUST</h2><span>${esc(t.name)}</span></div>
+    <div class="spot-bar wide trust-bar"><i style="width:${Math.round(t.progress * 100)}%"></i></div>
+    <p class="trust-next">${t.next ? `<b>${s.trust} / ${t.next.at}</b> to ${esc(t.next.name)}: ${esc(t.next.perk)}` : 'The pond knows you by heart.'}</p>
+    ${t.lv > 0 ? `<p class="trust-perks">${TRUST_LEVELS.slice(1, t.lv + 1).map((l) => `<span>✓ ${esc(l.perk)}</span>`).join('')}</p>` : ''}
+    ${friends.length ? `<div class="friends" aria-label="Goops you let go">${friends.map((f) => `<figure title="${esc(goopName(f.goop))}"><img src="${GOOP_ART(f.goop)}" alt="" loading="lazy"><figcaption>${esc(goopName(f.goop))}<small>${f.size} cm${f.times > 1 ? ` · ♥${f.times}` : ''}</small></figcaption></figure>`).join('')}</div>` : ''}`);
+}
+function renderTrophies() {
+  const p = game.state.plaques;
+  setHTML('trophies', p.length ? p.map((q) => `<figure class="plaque r-${q.rarity.toLowerCase()}${q.shiny ? ' shiny' : ''}" tabindex="0" title="${esc(goopName(q.goop))}, ${q.size} cm, ${esc(q.grade)}. ${esc(spotName(q.spot))}, day ${q.day}.">
+    <img src="${GOOP_ART(q.goop)}" alt="${esc(goopName(q.goop))}"><figcaption><b>${esc(goopName(q.goop))}</b>${q.size} cm · day ${q.day}</figcaption></figure>`).join('') : '');
 }
 
 // ---------- bounty board "seen" marker ----------
@@ -895,6 +820,14 @@ function addCatchProgress(amount, milestone) {
   pendingCatch.bonusEssence = (pendingCatch.bonusEssence || 0) + bonus;
   if (milestone) pendingCatch.progressMilestones.push(milestone);
 }
+let shownClock = -1;
+/** What you would notice on the shore before each kind of weather arrives. */
+const FRONT_SIGN = {
+  clear: { short: 'Clearing', long: 'A break in the clouds. The sky is clearing.' },
+  rain: { short: 'Rain soon', long: 'The air smells of rain. Clouds are gathering.' },
+  fog: { short: 'Fog soon', long: 'The far shore is going soft. Fog is rolling in.' },
+  storm: { short: 'Storm soon', long: 'Thunder, far off. A storm is on its way.' },
+};
 function handleEvents() {
   for (const e of game.events.splice(0)) {
     scene?.onEvent(e, game);
@@ -920,6 +853,8 @@ function handleEvents() {
         if (d.firstTime) newDex.add(d.goop);
         lastLists = '';
         pendingCatch = { ...d, bonusEssence: 0, progressMilestones: [], research: null };
+        // The net's catches are shown straight away; the pond's wait for the leap out of the water.
+        if (inHollow()) setTimeout(() => { if (pendingCatch && inHollow()) { showCatchCard(pendingCatch); sfx.catch(GOOPS.find((x) => x.id === d.goop)?.rarity, d.shiny); } }, 80);
         sfx.splash(true); scene?.cheer(); tank?.sync(game.state, tankIdx);
         if (d.firstTime) {
           const nm = goopName(d.goop);
@@ -957,6 +892,13 @@ function handleEvents() {
       case 'bait': sfx.note(); lastLists = ''; break;
       case 'baitOut': notify(`Out of ${BAITS[d.bait].name} — back to worms. Restock in the bait box.`, 3000); lastLists = ''; break;
       case 'buddy': sfx.discover(); lastLists = ''; break;
+      case 'friend': notify(`♥ You know this one. It’s your ${goopName(d.goop)}, and it’s grown!`, 3200); sfx.discover(); break;
+      case 'forage': case 'keepsake': lastLists = ''; finderSig = ''; if (d.all) bumpWallet(); break;
+      case 'letGo': lastLists = ''; if (!d.quiet) sfx.letGo(); break;
+      case 'trustUp': { const l = TRUST_LEVELS[d.lv]; setTimeout(() => { notify(`♥ Pond trust: ${l.name}. ${l.perk}`, 4200); sfx.secret(); }, 900); break; }
+      case 'kept': sfx.coin(); bumpWallet(); lastLists = ''; break;
+      case 'mounted': sfx.fanfare(); notify(`🏆 ${goopName(d.goop)} hangs in the Bait Shack now${d.down ? `, in place of ${goopName(d.down)}` : ''}. +2% Essence.`, 3600); renderTrophies(); lastLists = ''; break;
+      case 'front': notify(`${{ clear: '🌤️', rain: '🌧️', fog: '🌫️', storm: '⛈️' }[d.weather]} ${FRONT_SIGN[d.weather].long}`, 3600); break;
       case 'discover':
         sfx.discover(); lastLists = '';
         setTimeout(() => { if (scene && game.here && game.state.spot === d.spot) { snaps[d.spot] = scene.snapshot(360); lastLists = ''; } }, 1600);
@@ -1032,7 +974,7 @@ function warnEdge(side) {
 }
 
 function updateWalk(dt) {
-  if (hollow.active) { updateHollow(dt); return; }
+  if (inHollow()) { hollow.update(dt); return; }
   const b = bounds();
   let dir = (keys.right || held.right ? 1 : 0) - (keys.left || held.left ? 1 : 0) + held.drag;
   dir = Math.max(-1, Math.min(1, dir));
@@ -1138,6 +1080,7 @@ function tackleCards() {
     const btn = on ? '<button class="on" disabled>EQUIPPED</button>'
       : owned ? `<button class="use" data-tk-eq="${tackleTab}:${id}">EQUIP</button>`
         : locked ? `<button disabled>🔒 GOOPDEX ${it.dex}</button>`
+          : it.quest ? '<button class="buy" disabled>🥾 FOUND IN THE HOLLOW</button>'
           : `<button class="buy" data-tk-buy="${tackleTab}:${id}" ${s.essence < it.cost ? 'disabled' : ''}>BUY · ${it.cost}</button>`;
     const badges = tackleTab === 'rods' ? `<div class="stats-row">${rodBadges(it)}</div>` : '';
     return `<div class="tk-card ${on ? 'equipped' : ''} ${locked ? 'locked' : ''} ${tryOn?.kind === tackleTab && tryOn.id === id ? 'trying' : ''}" data-try="${tackleTab}:${id}"><div class="tk-head">${swatch(tackleTab, id)}<b>${it.name}</b></div><small>${it.desc}</small>${badges}<div class="tk-btns">${btn}</div></div>`;
@@ -1304,7 +1247,7 @@ function go(next, { scroll = true } = {}) {
   if (location.hash.slice(1) !== next) history.replaceState(null, '', next === 'pond' ? location.pathname + location.search : `#${next}`);
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
   release(); keys.left = keys.right = false; held.left = held.right = false; held.drag = 0;
-  if (next === 'shack') { renderShack(); renderTackle(); requestAnimationFrame(previewLoop); markBoardSeen(); }
+  if (next === 'shack') { stopTelling(); wiggsMode = 'hello'; hello = game.visitWiggs(); renderShack(); renderTackle(); requestAnimationFrame(previewLoop); markBoardSeen(); }
   if (next === 'aquarium' && tank) { tank.sync(game.state, tankIdx); tank.start(); renderTank(); tankHint(); } else tank?.stop();
   if (next === 'pond') requestAnimationFrame(() => scene?.resize());
   sfx.unlock(); sfx.step();
@@ -1328,13 +1271,53 @@ function say(text, buttons = []) {
   const w = $('wiggs'); w.classList.remove('talk'); void w.offsetWidth; w.classList.add('talk');
 }
 
+let hello = 'Well hey there, kid!';
+/** Buttons under his speech; a waiting tale comes first. */
+function wiggsButtons(...first) {
+  const tale = game.openTales[0];
+  return [...first, ...(tale ? [['📖 TELL ME A STORY', `tale:${tale.id}`, 'tale']] : []), ['💬 CHAT', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']];
+}
 function greet() {
   const q = game.quest, p = game.questProgress();
-  const hello = { Dawn: 'Mornin’, early bird!', Day: 'Well hey there, kid!', Dusk: 'Evenin’! Good light for fishing.', Night: 'Up late, are we? The night Goops are out.' }[game.timeOfDay];
-  const btns = [['💬 CHAT', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']];
-  if (!q) return say(`${hello} You woke the Sleeper — this pond’s yours now. Stop by any time.`, btns);
-  if (p.ready) return say(`${hello} ${q.done}`, [['🎁 CLAIM REWARD', 'claim', 'hot'], ...btns]);
-  say(game.state.quest.i === 0 ? q.story : `${hello} ${q.story}`, [['📜 QUEST', 'quest'], ...btns]);
+  if (!q) return say(hello, wiggsButtons());
+  if (p.ready) return say(`${hello} ${q.done}`, wiggsButtons(['🎁 CLAIM REWARD', 'claim', 'hot']));
+  say(q === QUESTS[0] ? q.story : `${hello} Now, about that job: ${goalText(q.goal).replace(/^./, (x) => x.toLowerCase())}.`, wiggsButtons(['📜 QUEST', 'quest']));
+}
+
+/** A tale unfolds a page at a time, asks you something, and ends. `again` re-reads one from the book. */
+let telling = null;
+function tellTale(id, again = false) {
+  const tale = TALES.find((t) => t.id === id);
+  if (!tale) return;
+  telling = { tale, page: 0, again };
+  wiggsMode = 'tale';
+  $('wiggs').closest('.shack-scene')?.classList.add('telling');
+  talePage();
+  $('wiggsText').closest('.speech, .wiggs-speech, .shack-scene')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
+function talePage() {
+  const { tale, page } = telling;
+  if (page < tale.pages.length) return say(tale.pages[page], [[page === 0 ? 'GO ON…' : 'AND THEN?', 'tale-next', 'hot'], ['NOT NOW', 'tale-stop']]);
+  say(tale.ask.q, tale.ask.a.map(([label], i) => [`“${esc(label)}”`, `tale-say:${i}`, 'reply']));
+}
+function endTale(i) {
+  const { tale, again } = telling;
+  const paid = !again && game.finishTale(tale.id);
+  say(`${tale.ask.a[i]?.[1] || ''} ${tale.end}`, wiggsButtons());
+  stopTelling();
+  if (paid) { sfx.discover(); bumpWallet(); notify(`📖 “${tale.title}” added to Wiggs’ Tales · +${TALE_REWARD} Essence`, 3400); lastLists = ''; }
+  renderTales();
+}
+function stopTelling() { telling = null; $('wiggs').closest('.shack-scene')?.classList.remove('telling'); }
+function renderTales() {
+  const told = game.state.wiggs.told, open = new Set(game.openTales.map((t) => t.id));
+  setText('taleCount', `${told.length} / ${TALES.length}`);
+  // Keep it short: what you have heard, what is waiting, and a hint towards the next one.
+  const later = TALES.filter((t) => !told.includes(t.id) && !open.has(t.id)); const shown = TALES.filter((t) => !later.slice(1).includes(t));
+  setHTML('taleList', shown.map((t) => told.includes(t.id)
+    ? `<li><button data-tale="${t.id}">${esc(t.title)}<span>READ AGAIN</span></button></li>`
+    : open.has(t.id) ? `<li class="new"><button data-tale="${t.id}">A new story<span>LISTEN</span></button></li>`
+      : `<li class="locked"><div>???<span>${esc(t.hint)}</span></div></li>`).join('') + (later.length > 1 ? `<li class="more">${later.length - 1} more to hear</li>` : ''));
 }
 
 
@@ -1360,6 +1343,8 @@ function shopReact(line) {
 
 function renderShack() {
   if (wiggsMode === 'hello') greet();
+  renderTales();
+  renderTrophies();
   renderQuest();
   drawRack();
 }
@@ -1417,18 +1402,23 @@ $('wiggsBtns').addEventListener('click', (e) => {
   const act = e.target.closest('[data-wiggs]')?.dataset.wiggs;
   if (!act) return;
   sfx.note();
-  if (act === 'claim') claim();
+  if (act.startsWith('tale:')) tellTale(act.slice(5));
+  else if (act === 'tale-next' && telling) { telling.page += 1; talePage(); }
+  else if (act.startsWith('tale-say:') && telling) endTale(Number(act.slice(9)));
+  else if (act === 'tale-stop') { stopTelling(); wiggsMode = 'chat'; say('It’ll keep. It’s kept this long.', wiggsButtons()); }
+  else if (act === 'claim') claim();
   else if (act === 'quest') { wiggsMode = 'quest'; $('questCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (act === 'bounties') openBounties();
   else if (act === 'shop') $('shopCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   else if (act === 'chat') {
     wiggsMode = 'chat';
     const r = game.rumor();
-    const lines = [...WIGGS, ...(r ? [r.text] : [])];
-    say(lines[Math.floor(Math.random() * lines.length)].replace(/^“|”$/g, ''), [['💬 MORE', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']]);
+    // Now and then he passes on a rumour about a place you have not found.
+    say(r && Math.random() < 0.2 ? r.text.replace(/^“|”$/g, '') : game.chatWiggs(), wiggsButtons());
   }
 });
-$('wiggs').querySelector('svg').addEventListener('click', () => { wiggsMode = 'hello'; greet(); });
+$('wiggs').querySelector('svg').addEventListener('click', () => { if (telling) return; sfx.note(); wiggsMode = 'chat'; say(game.chatWiggs(), wiggsButtons()); });
+$('taleList').addEventListener('click', (e) => { const id = e.target.closest('[data-tale]')?.dataset.tale; if (id) { sfx.note(); tellTale(id, game.state.wiggs.told.includes(id)); } });
 
 /** The rod rack on the shack wall shows every rod style. */
 function drawRack() {
@@ -1469,11 +1459,18 @@ function renderHuntChip() {
   chip.classList.toggle('waiting', !active);
 }
 
+let taleCheck = { at: 0, on: false };
+/** Is there a tale to hear? Checked now and then, since it looks through the whole save. */
+function taleWaiting() {
+  const now = performance.now();
+  if (now - taleCheck.at > 1500) taleCheck = { at: now, on: game.openTales.length > 0 };
+  return taleCheck.on;
+}
 function renderQuestChip() {
   const chip = $('questChip');
   const q = game.quest;
   chip.hidden = !q || game.busy;
-  $('shackDot').hidden = !(q && game.questProgress().ready);
+  $('shackDot').hidden = !((q && game.questProgress().ready) || taleWaiting());
   $('tankDot').hidden = !game.tipJar();
   if (!q || game.busy) return;
   const p = game.questProgress();
@@ -1693,13 +1690,13 @@ $('eventTag').addEventListener('click', (event) => {
 
 let last = null;
 let clickTimer = 0;
-let ambientTimer = 2;
 let sessionRefresh = 0;
 function loop(ts) {
   const dt = last == null ? 0 : Math.min(0.08, (ts - last) / 1000);
   last = ts;
   updateWalk(dt);
   game.update(dt, { reel: reelHeld || tapLatch, steer: steerLatch });
+  if ($('loader').classList.contains('gone')) game.passTime(dt); // the day goes on while you explore
   sessionTelemetry.observe(game);
   sessionRefresh -= dt;
   if (sessionRefresh <= 0) { renderSessionTelemetry(); sessionRefresh = 0.5; }
@@ -1708,7 +1705,8 @@ function loop(ts) {
   if (scene) {
     scene.reeling = reelHeld && game.phase === PHASES.FIGHT;
     if (view === 'pond') {
-      if (!hollow.active) scene.render(game, dt, { ...pointer, camX: walker.x, walkSpeed: walker.v / WALK_SPEED, gate: gateX() });
+      if (inHollow()) scene.updateSky(game, dt);
+      else scene.render(game, dt, { ...pointer, camX: walker.x, walkSpeed: walker.v / WALK_SPEED, gate: gateX() });
       scene.trackPerf(dt);
     }
   }
@@ -1718,19 +1716,16 @@ function loop(ts) {
   }
   if (game.fight?.warn && !game.fight._warned) { game.fight._warned = true; sfx.warn(); }
   if (game.fight && !game.fight.warn) game.fight._warned = false;
-  // ambience: crickets/rain, the waterfall's roar, birds by day and drips in the caves
-  const night = game.timeOfDay === 'Night' || game.timeOfDay === 'Dusk';
-  sfx.setAmbience({ night, rain: ['rain', 'storm'].includes(game.state.weather) ? game.state.weather : null });
-  const near = (id, r = SPOT_GAP) => Math.max(0, 1 - Math.abs(walker.x - SPOT_X[id]) / r);
-  sfx.setPlace({ falls: Math.max(near('falls'), near('cave') * 0.7) });
-  ambientTimer -= dt;
-  if (ambientTimer <= 0) {
-    ambientTimer = 1.5 + Math.random() * 3;
-    const caves = Math.max(near('cave'), near('grotto'));
-    if (caves > 0.3 && Math.random() < caves) sfx.drip();
-    else if (!night && game.state.weather === 'clear' && Math.random() < 0.6) sfx.bird();
-    else if (game.spotUnlocked('sandbar') && near('sandbar') > 0.4) sfx.wave();
-  }
+  // The living soundscape and score follow where you stand, the hour, the weather and the fight.
+  const near = {};
+  for (const id of SOUND_SPOTS) if (id in SPOT_X) near[id] = view === 'pond' && !inHollow() ? Math.max(0, 1 - Math.abs(walker.x - SPOT_X[id]) / SPOT_GAP) : 0;
+  if (inHollow()) { near.reeds = 0.8; near.lily = 0.6; }
+  const f = game.phase === PHASES.FIGHT ? game.fight : null;
+  sfx.updateWorld(dt, {
+    place: view, time: game.timeOfDay, weather: game.state.weather, near, front: game.front,
+    frenzy: !!game.state.frenzy, fighting: !!f,
+    fight: f ? { tension: f.tension, rank: RANK[f.goop?.rarity] ?? 0, stage: Math.max(0, (f.stage || 1) - 1), move: f.move?.type || null } : null,
+  });
   render(dt);
   requestAnimationFrame(loop);
 }
@@ -1838,7 +1833,7 @@ sceneEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (hollow.active) { if ((e.code==='Enter'||e.code==='Space') && e.target.closest('#hollowOverlay button')) return; if (['ArrowUp','KeyW'].includes(e.code)) hollow.input.y=-1; else if (['ArrowDown','KeyS'].includes(e.code)) hollow.input.y=1; else if (['ArrowLeft','KeyA'].includes(e.code)) hollow.input.x=-1; else if (['ArrowRight','KeyD'].includes(e.code)) hollow.input.x=1; else if (e.code==='KeyE'||e.code==='Enter') interactHollow(); else if (e.code==='Escape') exitHollow(); else return; e.preventDefault(); return; }
+  if (inHollow() && !anyDialogOpen() && view === 'pond') { hollow.key(e, true); return; }
   if (anyDialogOpen() || view !== 'pond') return;
   if ((game.phase === PHASES.FIGHT || (game.phase === PHASES.CAST && game.sight)) && !e.repeat && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) { steerLatch = e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1; e.preventDefault(); return; }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { if (!keys.left) pressAt.keyLeft = performance.now(); keys.left = true; e.preventDefault(); sfx.unlock(); return; }
@@ -1851,12 +1846,12 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyN') toggleMute();
 });
 window.addEventListener('keyup', (e) => {
-  if (hollow.active) { if (['ArrowUp','KeyW','ArrowDown','KeyS'].includes(e.code)) hollow.input.y=0; if (['ArrowLeft','KeyA','ArrowRight','KeyD'].includes(e.code)) hollow.input.x=0; return; }
+  if (inHollow()) { hollow.key(e, false); return; }
   if (e.code === 'Space') { e.preventDefault(); reelHeld = false; }
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = false; if (performance.now() - pressAt.keyLeft < TAP_MS - 60) tapWalk(-1); }
   if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = false; if (performance.now() - pressAt.keyRight < TAP_MS - 60) tapWalk(1); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { release(); keys.left = keys.right = false; } last = null; });
+document.addEventListener('visibilitychange', () => { sfx.setHidden(document.hidden); if (document.hidden) { release(); keys.left = keys.right = false; } last = null; });
 
 function openMap() {
   renderMap();
@@ -1983,6 +1978,9 @@ $('resetBtn').addEventListener('click', () => { if (confirm('Reset your GoopDex,
 function toggleMute() { sfx.unlock(); sfx.setMuted(!sfx.muted); paintMute(); }
 function paintMute() { const b = $('muteBtn'); b.innerHTML = sfx.muted ? ICON.soundOff : ICON.soundOn; b.setAttribute('aria-pressed', String(sfx.muted)); }
 $('muteBtn').addEventListener('click', toggleMute);
+function paintMusic() { const b = $('musicBtn'); b.innerHTML = ICON.music; b.classList.toggle('off', sfx.musicOff); b.setAttribute('aria-pressed', String(!sfx.musicOff)); b.title = sfx.musicOff ? 'Music is off' : 'Music is on'; }
+$('musicBtn').addEventListener('click', () => { sfx.unlock(); sfx.setMusicOff(!sfx.musicOff); paintMusic(); });
+paintMusic();
 $('mapBtn').innerHTML = ICON.map;
 paintMute();
 
@@ -2014,7 +2012,7 @@ async function boot() {
     sfx.catch(GOOPS.find((g) => g.id === pendingCatch.goop)?.rarity, pendingCatch.shiny);
     pendingCatch = null;
   };
-  scene.onThunder = () => sfx.thunder();
+  scene.onThunder = (far) => sfx.thunder(far);
   tank = new Tank($('tankCanvas'), assets, scene);
   tank.sync(game.state, 0);
   const exploreBtn = document.createElement('button');
@@ -2022,7 +2020,7 @@ async function boot() {
   exploreBtn.addEventListener('click', enterHollow);
   document.querySelector('.side-btns')?.appendChild(exploreBtn);
   
-  window.__goop = { game, scene, walker, tank, go, hollow };
+  window.__goop = { game, scene, walker, tank, go, enterHollow, hollow };
   const start0 = location.hash.slice(1);
   if (VIEWS.includes(start0) && start0 !== 'pond') go(start0, { scroll: false });
   $('loadHint').textContent = 'The Goops are biting.';

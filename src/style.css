@@ -2002,3 +2002,109 @@ body {
   .rename-bubbles { display: none; }
   .rename-plaque.pop, .rename-field.shake, .tank-count b.renamed { animation: none; }
 }
+
+/* Music toggle: struck through when off. */
+#musicBtn { position: relative; }
+#musicBtn.off { opacity: .55; }
+#musicBtn.off::before { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }
+
+/* The weather chip doubles as a clock: its rim fills as this part of the day passes. */
+#weatherTag { position: relative; --clock: 0%; }
+#weatherTag::before {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(#fff27a var(--clock), rgba(255, 255, 255, .12) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#weatherTag .front { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #fff27a; white-space: nowrap; }
+
+/* Wiggs' Tales: a small book of the stories he has told you. */
+.tale-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.tale-list button, .tale-list .locked div { width: 100%; min-height: 44px; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 12px; font: 800 14px/1.2 var(--body); text-align: left; color: #fff2d0; background: linear-gradient(180deg, rgba(120, 78, 40, .55), rgba(70, 42, 20, .55)); border: 1px solid rgba(255, 214, 150, .28); cursor: pointer; }
+.tale-list span, #taleCount { font-size: 11px; font-weight: 800; letter-spacing: .05em; color: #c8b090; }
+.tale-list button:hover, .tale-list button:focus-visible { border-color: #ffd696; }
+.tale-list .locked div { cursor: default; opacity: .6; background: rgba(0, 0, 0, .25); border-style: dashed; }
+.tale-list .new button { border-color: #fff27a; box-shadow: 0 0 14px rgba(255, 242, 122, .25); }
+.tale-list .new span { color: #fff27a; }
+/* While he tells a story the lamp is all there is. */
+.shack-view .shack-scene::after { content: ''; display: block; position: absolute; inset: 0; width: auto; height: auto; pointer-events: none; z-index: 7; border: 0; transform: none; animation: none; opacity: 0; transition: opacity 1.2s; background: radial-gradient(circle at 17% 17%, transparent 12%, rgba(10, 4, 0, .72) 62%); }
+.shack-view .shack-scene.telling::after { opacity: 1; }
+.shack-view .quest-card .tale-head { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 0; font: 400 15px/1 var(--display, "Lilita One"), system-ui, sans-serif; letter-spacing: .05em; color: #ffd696; }
+.tale-list .more { text-align: center; font-size: 12px; font-weight: 700; color: #c8b090; }
+.speech-btns .reply { font-style: italic; text-transform: none; letter-spacing: 0; }
+.speech-btns .tale { border-color: #fff27a; color: #fff27a; }
+@media (prefers-reduced-motion: reduce) { .shack-scene::after { transition: none; } }
+
+/* After the catch: let go, keep or mount. */
+.catch-card { pointer-events: auto; }
+.cc-choice { display: flex; gap: 8px; margin-top: 10px; }
+.cc-choice[hidden] { display: none; }
+.cc-choice .ch { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 6px 6px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .07); color: #f4f7e9; cursor: pointer; font-family: var(--body); display: grid; gap: 2px; align-content: center; }
+.cc-choice .ch b { font: 400 14px/1 var(--display); letter-spacing: .05em; }
+.cc-choice .ch span { font-size: 10.5px; font-weight: 800; color: #cfe3d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-choice .go { background: linear-gradient(180deg, rgba(255, 150, 195, .32), rgba(190, 70, 130, .3)); border-color: #ff9ec6; }
+.cc-choice .go span { color: #ffd0e2; }
+.cc-choice .mount { background: linear-gradient(180deg, rgba(255, 214, 120, .3), rgba(160, 105, 30, .32)); border-color: #ffd67a; }
+.cc-choice .mount span { color: #ffe9b8; }
+.cc-choice .ch:hover, .cc-choice .ch:focus-visible { filter: brightness(1.25); outline: 2px solid #fff; outline-offset: 1px; }
+.catch-card.is-friend .cc-badge { background: linear-gradient(180deg, #ffb6d3, #ff6fa6); }
+.catch-card.is-friend .cc-progress { color: #ffc4dc; }
+
+.trust-card { margin: 0 0 18px; padding: 14px 16px; border-radius: 16px; border: 1px solid rgba(255, 158, 198, .3); background: radial-gradient(120% 140% at 0 0, rgba(255, 120, 175, .16), rgba(0, 0, 0, .18) 60%); }
+.trust-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.trust-head h2 { margin: 0; font-size: 20px; color: #ffb6d3; }
+.trust-head span { font-weight: 900; font-size: 13px; color: #fff; }
+.trust-bar { margin: 10px 0 8px; } .trust-bar i { background: linear-gradient(90deg, #ff7fb2, #ffd0e2) !important; }
+.trust-next, .trust-perks { margin: 0; font-size: 13px; line-height: 1.45; color: #d9e6dc; }
+.trust-perks { display: grid; gap: 2px; margin-top: 8px; font-size: 12px; color: #a9c6b0; }
+.friends { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.friends figure { margin: 0; text-align: center; min-width: 0; }
+.friends img { width: 100%; height: 46px; object-fit: contain; }
+.friends figcaption { font-size: 11px; font-weight: 800; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .friends small { display: block; font-size: 10.5px; color: #ffb6d3; }
+
+/* Trophy plaques on the bare stretch of the shack wall. */
+.trophies { position: absolute; left: 36%; right: 3%; top: 69.5%; height: 15.5%; display: flex; gap: 2.5%; justify-content: flex-end; z-index: 6; pointer-events: none; }
+.plaque { pointer-events: auto; margin: 0; width: 31.5%; display: grid; grid-template-rows: 1fr auto; justify-items: center; align-items: center; position: relative; padding: 3% 2% 2%; box-sizing: border-box; border-radius: 46% 46% 12px 12px / 38% 38% 12px 12px; background: radial-gradient(circle at 40% 25%, #a8683a, #6b3a1c 62%, #4a2611); box-shadow: inset 0 0 0 2px rgba(255, 200, 130, .35), inset 0 -8px 14px rgba(0, 0, 0, .35), 0 6px 10px rgba(0, 0, 0, .55); }
+.plaque img { width: 96%; height: 100%; min-height: 0; object-fit: contain; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .55)); }
+.plaque figcaption { width: 100%; padding: 2px 2px 3px; border-radius: 5px; background: linear-gradient(180deg, #e9c878, #b98a35); color: #3a2208; font: 800 clamp(8px, 1.9cqi, 11px)/1.15 var(--body); text-align: center; overflow: hidden; }
+.plaque figcaption b { display: block; font-size: clamp(9px, 2.3cqi, 13px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plaque.r-legendary { box-shadow: inset 0 0 0 2px #ffd34d, 0 0 16px rgba(255, 211, 77, .45), 0 6px 10px rgba(0, 0, 0, .55); }
+.plaque.shiny img { filter: hue-rotate(150deg) drop-shadow(0 0 6px #fff27a); }
+.trust-head h2 { font-family: var(--display); font-weight: 400; letter-spacing: .05em; }
+@media (max-width: 650px) {
+  /* A compact catch card: portrait beside the facts, one line of news, then the choice. */
+  .catch-card { left: 8px; right: 62px; width: auto; min-width: 0; transform: none; bottom: 8px; padding: 10px 12px; box-sizing: border-box; }
+  .catch-card .cc-showcase { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 10px; }
+  .catch-card .cc-art-wrap { width: 74px; flex-basis: 74px; }
+  .catch-card h3 { font-size: 21px; margin: 2px 0 4px; }
+  .catch-card .cc-rarity { font-size: 10px; letter-spacing: .16em; }
+  .catch-card .cc-quality { margin: 2px 0; padding: 2px 6px; font-size: 9.5px; }
+  .catch-card .cc-stats { gap: 2px 10px; font-size: 12px; }
+  .catch-card .cc-extra, .catch-card #ccTime { display: none; }
+  .catch-card .cc-progress { margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .catch-card .cc-badge { right: -8px; }
+  .cc-choice { gap: 6px; margin-top: 8px; }
+}
+@keyframes cardin-phone { from { transform: translateY(40px) scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 650px) { .catch-card { animation-name: cardin-phone; } }
+
+/* Reedbed Hollow. */
+.side-btn[hidden] { display: none !important; }
+#hollowOverlay { position: absolute; inset: 0; z-index: 12; overflow: hidden; background: #06191b; color: #f2ffe9; border-radius: inherit; }
+#hollowOverlay[hidden] { display: none; }
+#hollowOverlay canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: pointer; }
+.scene.exploring > :is(#gameCanvas, .hud-top, .hud-left, .side-btns, .minimap, .walk-hint, .move-prompt, .fight-hud, .coach) { visibility: hidden; }
+.scene.exploring > .catch-card { z-index: 14; } .scene.exploring > .toast { visibility: hidden; }
+.hl-exit { position: absolute; top: 10px; left: 10px; min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid rgba(197, 230, 167, .5); background: rgba(6, 28, 24, .8); color: #eaffb0; font: 400 14px var(--display); letter-spacing: .05em; cursor: pointer; }
+.hl-head { position: absolute; top: 10px; right: 10px; text-align: right; pointer-events: none; text-shadow: 0 2px 6px #041412; }
+.hl-head b { display: block; font: 400 clamp(17px, 2.2vw, 26px)/1 var(--display); letter-spacing: .05em; color: #eaffb0; }
+.hl-chips { display: flex; gap: 5px; justify-content: flex-end; margin-top: 6px; }
+.hl-chips span { padding: 4px 9px; border-radius: 99px; background: rgba(6, 28, 24, .8); border: 1px solid rgba(197, 230, 167, .35); font-size: 12px; font-weight: 800; }
+.hl-note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(440px, calc(100% - 28px)); box-sizing: border-box; padding: 12px 16px; border-radius: 14px; background: linear-gradient(180deg, #fbf1d6, #ecd9ab); color: #3a2611; font-size: 14px; font-weight: 700; line-height: 1.4; text-align: center; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); cursor: pointer; }
+.hl-note[hidden], .hl-act[hidden] { display: none; }
+.hl-note b { display: block; margin-bottom: 2px; font: 400 17px/1.1 var(--display); letter-spacing: .03em; color: #8a4f12; }
+.hl-act { position: absolute; right: 14px; bottom: 14px; min-height: 52px; padding: 0 20px; font-size: 17px; }
+@media (max-width: 650px) { .hl-note { bottom: auto; top: 66px; font-size: 13px; padding: 9px 12px; } .hl-act { right: 50%; transform: translateX(50%); bottom: 12px; } .hl-act:active { transform: translateX(50%) translateY(3px); } }
+/* The rod is stowed in here, so the marsh takes over the space of the fishing buttons. */
+.in-hollow .controls, .in-hollow .tip { display: none; }
+@media (max-width: 650px) { .scene.exploring { aspect-ratio: auto !important; height: min(64vh, 620px) !important; max-height: none !important; min-height: 0; } }

@@ -48,6 +48,7 @@
       <div class="dexpill" title="GoopDex"><span>GOOPDEX</span><strong id="dexPill">0/86</strong></div>
       <div class="wallet" title="Essence"><span class="orb" aria-hidden="true"></span><div><span>ESSENCE</span><strong id="essence">0</strong></div></div>
       <button id="guideBtn" class="icon-btn guide-icon" aria-label="How to play" title="How to play">?</button>
+      <button id="musicBtn" class="icon-btn" aria-label="Music" aria-pressed="true"></button>
       <button id="muteBtn" class="icon-btn" aria-label="Toggle sound" aria-pressed="false"></button>
     </div>
   </header>
@@ -113,6 +114,7 @@
         </div>
         <p class="cc-extra" id="ccExtra"></p>
         <p class="cc-progress" id="ccProgress" aria-label="Catch progression"></p>
+        <div class="cc-choice" id="ccChoice" hidden></div>
         <p class="cc-hint" id="ccHint">Cast again to keep fishing</p>
       </div>
     </div>
@@ -146,6 +148,7 @@
       </article>
 
       <article class="card">
+        <div class="trust-card" id="trustCard"></div>
         <div class="card-head"><h2>FIELD NOTES</h2><span id="notesCount">0 / 17</span></div>
         <div class="stats">
           <div><span>CAUGHT TODAY</span><strong id="today">0</strong></div>
@@ -222,6 +225,7 @@
         <button type="button" class="shelf-item" data-shop-shelf-item="lures:spoon" aria-label="Inspect Shimmer Spoon lure" title="Shimmer Spoon">🥄</button>
         <button type="button" class="shelf-item" data-shop-shelf-item="lures:glowjig" aria-label="Inspect Glow Jig lure" title="Glow Jig">🌙</button>
       </div>
+      <div class="trophies" id="trophies" aria-label="Your trophies"></div>
       <div class="net" aria-hidden="true"></div>
       <div class="wiggs" id="wiggs">
         <svg viewBox="0 0 240 300" class="wiggs-svg" aria-label="Old Wiggs">
@@ -281,6 +285,8 @@
         <div id="questBody"></div>
         <h4 class="tk-sub">QUEST LOG</h4>
         <ol class="quest-log" id="questLog"></ol>
+        <h4 class="tale-head">WIGGS' TALES <span id="taleCount">0 / 8</span></h4>
+        <ul class="tale-list" id="taleList"></ul>
       </article>
 
       <article class="card shop-card" id="shopCard">

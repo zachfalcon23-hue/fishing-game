@@ -1,10 +1,18 @@
 // Tiny procedural sound kit (Web Audio). No files to download; everything is synthesised.
+import { Soundscape, makeBuffers, makeImpulse, AMBIENCE_LEVEL } from './soundscape.js';
+import { Music } from './music.js';
+
+const MUSIC_LEVEL = 0.7;
+
 export class Sfx {
   constructor() {
     this.ctx = null;
     this.muted = false;
     try { this.muted = localStorage.getItem('goop-fishing-muted') === '1'; } catch { /* storage unavailable */ }
-    this.ambient = null;
+    this.musicOff = false;
+    try { this.musicOff = localStorage.getItem('goop-fishing-music-off') === '1'; } catch { /* storage unavailable */ }
+    this.world = null;
+    this.music = null;
   }
 
   unlock() {
@@ -14,7 +22,10 @@ export class Sfx {
     this.ctx = new AC();
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.55;
-    this.master.connect(this.ctx.destination);
+    // A gentle limiter keeps layered sounds from clipping on phone speakers.
+    const limiter = this.ctx.createDynamicsCompressor(); limiter.threshold.value = -10; limiter.ratio.value = 6; limiter.attack.value = 0.004; limiter.release.value = 0.2;
+    this.master.connect(limiter).connect(this.ctx.destination);
+    setTimeout(() => this.buildWorld(), 60);
     const len = this.ctx.sampleRate * 2;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -71,7 +82,20 @@ export class Sfx {
   note() { this.tone({ f0: 1047, f1: 1568, dur: 0.18, type: 'sine', gain: 0.18 }); this.tone({ f0: 1568, f1: 2093, dur: 0.25, type: 'sine', gain: 0.12, delay: 0.12 }); this.noiseBurst({ dur: 0.3, type: 'highpass', f0: 3000, f1: 6000, gain: 0.06 }); }
   bump() { this.tone({ f0: 160, f1: 90, dur: 0.18, type: 'triangle', gain: 0.18 }); }
   coin() { this.tone({ f0: 988, dur: 0.08, type: 'square', gain: 0.08 }); this.tone({ f0: 1319, dur: 0.18, type: 'square', gain: 0.08, delay: 0.07 }); }
-  thunder() { this.noiseBurst({ dur: 2.2, f0: 500, f1: 40, gain: 0.8, attack: 0.02 }); }
+  /** A crack, then a long roll that swells and fades across the sky. */
+  thunder(far = false) {
+    if (!this.ready) return;
+    if (!far) this.noiseBurst({ dur: 0.35, type: 'highpass', f0: 2500, f1: 500, gain: 0.3, attack: 0.004 });
+    if (!this.world) { if (!far) this.noiseBurst({ dur: 2.2, f0: 500, f1: 40, gain: 0.8, attack: 0.02 }); return; }
+    const c = this.ctx; const t = c.currentTime + 0.05; const dur = 4 + Math.random() * 2;
+    const src = c.createBufferSource(); src.buffer = this.world.buf.brown; src.loop = true;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(far ? 180 : 700, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); const loud = far ? 0.45 : 1; g.gain.linearRampToValueAtTime(0.9 * loud, t + (far ? 0.9 : 0.06));
+    for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime((0.25 + Math.random() * 0.6) * (1 - k / 7) * loud, t + (far ? 0.9 : 0) + (k * dur) / 6.5);
+    g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(lp).connect(g); g.connect(this.world.outdoor); g.connect(this.world.wet);
+    src.start(t, Math.random() * 4); src.stop(t + dur + 0.1);
+  }
   perfect() { [1319, 1760, 2637].forEach((f, i) => this.tone({ f0: f, dur: 0.16, type: 'triangle', gain: 0.14, delay: 0.05 + i * 0.05 })); }
   dodge() { this.tone({ f0: 520, f1: 1040, dur: 0.18, type: 'triangle', gain: 0.16 }); this.noiseBurst({ dur: 0.2, type: 'bandpass', f0: 2000, f1: 4000, q: 3, gain: 0.08 }); }
   combo(level = 1.15) { const f = 660 * level; this.tone({ f0: f, dur: 0.1, type: 'sine', gain: 0.12 }); this.tone({ f0: f * 1.5, dur: 0.12, type: 'sine', gain: 0.08, delay: 0.05 }); }
@@ -91,56 +115,39 @@ export class Sfx {
   moveFail() { this.tone({ f0: 220, f1: 110, dur: 0.3, type: 'sawtooth', gain: 0.1 }); this.noiseBurst({ dur: 0.2, f0: 800, f1: 200, gain: 0.25 }); }
   beat() { this.tone({ f0: 1200, f1: 900, dur: 0.05, type: 'square', gain: 0.07 }); this.noiseBurst({ dur: 0.06, type: 'bandpass', f0: 2500, f1: 1800, q: 4, gain: 0.12 }); }
   beatHit() { this.tone({ f0: 1568, dur: 0.1, type: 'sine', gain: 0.14 }); }
+  /** A soft plunge, then two warm notes: off it goes. */
+  letGo() { this.splash(); [587, 880].forEach((f, i) => this.tone({ f0: f, f1: f * 1.005, dur: 0.6, type: 'sine', gain: 0.12, delay: 0.18 + i * 0.16 })); }
   gong() { this.tone({ f0: 110, f1: 98, dur: 1.4, type: 'sine', gain: 0.25 }); this.tone({ f0: 220, f1: 196, dur: 1, type: 'triangle', gain: 0.08 }); this.tone({ f0: 330, dur: 0.6, type: 'sine', gain: 0.05 }); }
   wave() { this.noiseBurst({ dur: 1.6, type: 'lowpass', f0: 600, f1: 1400, gain: 0.08, attack: 0.6 }); }
 
-  /** Steady roar of the waterfall, louder the closer you are (0..1). */
-  setPlace({ falls = 0 } = {}) {
-    if (!this.ready) return;
-    if (!this.roar) {
-      const src = this.ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
-      const g = this.ctx.createGain(); g.gain.value = 0;
-      src.connect(f).connect(g).connect(this.master); src.start();
-      this.roar = g; this.roarLevel = 0;
-    }
-    const level = Math.round(Math.min(1, falls) * 20) / 20;
-    if (level === this.roarLevel) return;
-    this.roarLevel = level;
-    this.roar.gain.setTargetAtTime(level * level * 0.2, this.ctx.currentTime, 0.4);
+  /** Build the soundscape and score on this context. Takes a moment, so it runs just after the first tap. */
+  buildWorld() {
+    if (this.world || !this.ctx) return;
+    const buffers = makeBuffers(this.ctx);
+    const impulse = makeImpulse(this.ctx);
+    this.ambienceBus = this.ctx.createGain(); this.ambienceBus.gain.value = AMBIENCE_LEVEL; this.ambienceBus.connect(this.master);
+    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = this.musicOff ? 0 : MUSIC_LEVEL; this.musicBus.connect(this.master);
+    this.world = new Soundscape(this.ctx, this.ambienceBus, buffers, impulse);
+    this.music = new Music(this.ctx, this.musicBus, { impulse, white: buffers.white });
   }
 
-  /** Looping ambience: crickets at night, rain hiss in bad weather. */
-  setAmbience({ night, rain }) {
-    if (!this.ready) return;
-    const key = `${night}|${rain}`;
-    if (this.ambientKey === key) return;
-    this.ambientKey = key;
-    if (this.ambient) { const old = this.ambient; old.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.4); setTimeout(() => old.nodes.forEach((n) => n.stop?.()), 2000); }
-    const gain = this.ctx.createGain(); gain.gain.value = 0; gain.connect(this.master);
-    const nodes = [];
-    if (rain) {
-      const src = this.ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = rain === 'storm' ? 1400 : 2400;
-      const g = this.ctx.createGain(); g.gain.value = rain === 'storm' ? 0.22 : 0.12;
-      src.connect(f).connect(g).connect(gain); src.start(); nodes.push(src);
-    }
-    if (night) {
-      // crickets: a fast-gated high tone
-      const o = this.ctx.createOscillator(); o.frequency.value = 4400;
-      const lfo = this.ctx.createOscillator(); lfo.frequency.value = 28;
-      const lfoGain = this.ctx.createGain(); lfoGain.gain.value = 0.5;
-      const amp = this.ctx.createGain(); amp.gain.value = 0.5;
-      const slow = this.ctx.createOscillator(); slow.frequency.value = 0.7;
-      const slowGain = this.ctx.createGain(); slowGain.gain.value = 0.5;
-      const amp2 = this.ctx.createGain(); amp2.gain.value = 0.5;
-      lfo.connect(lfoGain).connect(amp.gain);
-      slow.connect(slowGain).connect(amp2.gain);
-      const out = this.ctx.createGain(); out.gain.value = 0.012;
-      o.connect(amp).connect(amp2).connect(out).connect(gain);
-      [o, lfo, slow].forEach((n) => n.start()); nodes.push(o, lfo, slow);
-    }
-    gain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.8);
-    this.ambient = { gain, nodes };
+  setMusicOff(off) {
+    this.musicOff = off;
+    try { localStorage.setItem('goop-fishing-music-off', off ? '1' : '0'); } catch { /* ignore */ }
+    if (this.musicBus) this.musicBus.gain.setTargetAtTime(off ? 0 : MUSIC_LEVEL, this.ctx.currentTime, 0.3);
+  }
+
+  /** Every frame: tell the soundscape and the score where you are and what is happening. */
+  updateWorld(dt, state) {
+    if (!this.ready || !this.world || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.world.update(now, Math.min(dt, 0.1), state);
+    if (!this.musicOff) this.music.update(now, state);
+  }
+
+  /** Phones keep audio running behind other apps, so pause it when the page is hidden. */
+  setHidden(hidden) {
+    if (!this.ctx) return;
+    if (hidden) this.ctx.suspend?.(); else this.ctx.resume?.();
   }
 }
