@@ -1,5 +1,7 @@
 // Goop Fishing — game rules and state. No DOM access in this file so it can be unit tested in Node.
 import { HABITAT_INTERACTIONS, resolveHabitatInteraction } from './wildlife.js';
+import { trustLevel, trustMods, trustFor, keepBonus, worthMounting, plaqueScore, grownSize, friendFor, FRIENDS_MAX, PLAQUES, PLAQUE_BONUS } from './trust.js';
+import { TALES, TALE_REWARD, chatLine, helloLine, openTales } from './wiggs.js';
 export { HABITAT_INTERACTIONS };
 
 export const PHASES = Object.freeze({
@@ -326,6 +328,10 @@ export const WEATHER = {
 
 export const TIMES = ['Dawn', 'Day', 'Dusk', 'Night'];
 export const CASTS_PER_TIME = 3;
+/** Each part of the day also passes on its own while your line is out of the water, in this many seconds. */
+export const PHASE_SECONDS = 180;
+/** The next weather starts to show once this much of the current part of the day has gone. */
+export const FRONT_START = 0.45;
 
 /**
  * Per-habitat field research. Points come from catches plus new local evidence;
@@ -1292,7 +1298,7 @@ export class SaveStore {
   fresh() {
     return {
       version: SAVE_VERSION, essence: 0, dex: {}, seen: [], notes: [], catchLog: [], day: 1, weather: 'clear', caughtToday: 0,
-      timeIndex: 1, casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
+      trust: 0, friends: [], plaques: [], wiggs: { told: [], heard: [], visit: 0, day: 1, lost: null }, timeIndex: 1, clock: 0, nextWeather: 'clear', casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
       gear: { rod: 0, line: 0, lure: 0 }, stats: { caught: 0, escaped: 0, missed: 0, shiny: 0, perfect: 0, dodges: 0, bounties: 0, moves: 0 },
       bait: 'worm', baits: { sugar: 3, mud: 3 }, buddy: null, buddyLv: 0, sets: [], tips: [], finder: false,
       owned: { rods: ['twig'], skins: ['factory'], bobbers: ['classic'], lines: ['classic'], lures: {} },
@@ -1380,6 +1386,22 @@ export class SaveStore {
     s.caughtToday = Math.floor(num(p.caughtToday, 0));
     s.casts = Math.floor(num(p.casts, 0));
     s.timeIndex = Math.min(TIMES.length - 1, Math.floor(num(p.timeIndex, 1)));
+    // Older saves counted casts only; carry their place in the day over.
+    s.clock = Number.isFinite(p.clock) ? Math.min(0.999, Math.max(0, p.clock)) : (Math.floor(num(p.casts, 0)) % CASTS_PER_TIME) / CASTS_PER_TIME;
+    {
+      const w = p.wiggs && typeof p.wiggs === 'object' ? p.wiggs : {};
+      const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(-60) : []);
+      s.wiggs = { told: ids(w.told).filter((id) => TALES.some((t) => t.id === id)), heard: ids(w.heard), visit: Number(w.visit) > 0 ? Number(w.visit) : 0, day: Math.floor(num(w.day, s.day)), lost: GOOPS.some((g) => g.id === w.lost) ? w.lost : null };
+    }
+    s.trust = Math.max(0, Math.min(1e6, Math.floor(num(p.trust, 0))));
+    {
+      const real = (x) => x && typeof x === 'object' && GOOPS.some((g) => g.id === x.goop) && Number.isFinite(x.size) && x.size > 0;
+      s.friends = (Array.isArray(p.friends) ? p.friends : []).filter(real).slice(-FRIENDS_MAX)
+        .map((f) => ({ goop: f.goop, size: Math.round(f.size), times: Math.max(1, Math.floor(num(f.times, 1))), cast: Math.floor(num(f.cast, 0)), shiny: !!f.shiny }));
+      s.plaques = (Array.isArray(p.plaques) ? p.plaques : []).filter(real).slice(0, PLAQUES)
+        .map((q) => ({ goop: q.goop, rarity: GOOPS.find((g) => g.id === q.goop).rarity, size: Math.round(q.size), grade: ['Rough', 'Sound', 'Prized', 'Flawless'].includes(q.grade) ? q.grade : 'Sound', shiny: !!q.shiny, spot: SPOT_BY[q.spot] ? q.spot : 'dock', day: Math.max(1, Math.floor(num(q.day, 1))) }));
+    }
+    s.nextWeather = Object.hasOwn(WEATHER, p.nextWeather) ? p.nextWeather : 'clear';
     s.weather = WEATHER[p.weather] ? p.weather : 'clear';
     s.dex = {};
     if (p.dex && typeof p.dex === 'object' && !Array.isArray(p.dex)) {
@@ -1887,6 +1909,7 @@ export class FishingGame {
 
   cast() {
     if (this.busy) return false;
+    if (this.choice) this.letGo({ quiet: true }); // casting on lets the last one slip away
     const z = this.zone();
     const s = this.state;
     const bait = BAITS[s.bait] && (s.bait === 'worm' || s.baits[s.bait] > 0) ? s.bait : 'worm';
@@ -1896,6 +1919,10 @@ export class FishingGame {
     const pool = zonePool(z, { weather: s.weather, time: this.timeOfDay, lure: s.gear.lure, bait, event: { ...ev, activity: s.activity }, mods, trackedGoop: s.trackedGoop });
     const picked = weightedPick(pool, this.rng);
     this.goop = picked ? GOOPS.find((g) => g.id === picked.id) : GOOPS[0];
+    // Someone you once let go might come over to say hello. It never takes a Legendary's place.
+    this.friend = s.friends.length && this.goop.rarity !== 'Legendary'
+      ? friendFor(s.friends, new Set(pool.filter((x) => x.weight > 0).map((x) => x.id)), s.casts, trustMods(s.trust), this.rng) : null;
+    if (this.friend) this.goop = GOOPS.find((g) => g.id === this.friend.goop);
     this.fight = null;
     this.lastCatch = null;
     this.timer = 0;
@@ -1950,11 +1977,143 @@ export class FishingGame {
     return true;
   }
 
-  /** Every few casts the time of day moves on; the weather is re-rolled at each change. */
+  // ----- after the catch: let go, keep or mount -----
+
+  get trust() { return trustLevel(this.state.trust); }
+
+  /** The catch is dealt with: back to the shore, ready to cast. */
+  settle(message) { if (this.phase === PHASES.CAUGHT) { this.phase = PHASES.IDLE; this.message = message; } }
+
+  humblestPlaque() { return this.state.plaques.reduce((a, b) => (!a || plaqueScore(b) < plaqueScore(a) ? b : a), null); }
+
+  /** Take this friend off the list; it is either being let go again (and re-added) or staying with you. */
+  forgetFriend() {
+    if (this.friend) this.state.friends = this.state.friends.filter((f) => f !== this.friend);
+  }
+
+  letGo({ quiet = false } = {}) {
+    const c = this.choice; if (!c) return false;
+    const s = this.state, before = this.trust.lv;
+    this.choice = null;
+    s.trust += c.trust;
+    this.forgetFriend();
+    if (RANK[c.rarity] >= 1) s.friends = [...s.friends, { goop: c.goop, size: c.size, times: (c.friend?.times || 0) + 1, cast: s.casts, shiny: !!c.shiny }].slice(-FRIENDS_MAX);
+    this.emit('letGo', { goop: c.goop, shiny: c.shiny, trust: c.trust, total: s.trust, quiet });
+    if (this.trust.lv > before) this.emit('trustUp', { lv: this.trust.lv });
+    if (!quiet) this.settle('Off it goes. The pond will remember.');
+    this.saveStore.save(s);
+    return true;
+  }
+
+  keepCatch() {
+    const c = this.choice; if (!c) return false;
+    this.choice = null; this.forgetFriend();
+    this.state.essence += c.keep;
+    this.emit('kept', { goop: c.goop, essence: c.keep });
+    this.settle('Into the basket.');
+    this.saveStore.save(this.state);
+    return true;
+  }
+
+  mountCatch() {
+    const c = this.choice, s = this.state; if (!c?.mount) return false;
+    this.choice = null; this.forgetFriend();
+    const down = s.plaques.length >= PLAQUES ? this.humblestPlaque() : null;
+    const plaque = { goop: c.goop, rarity: c.rarity, size: c.size, grade: c.grade, shiny: !!c.shiny, spot: c.spot, day: c.day };
+    if (down) s.plaques[s.plaques.indexOf(down)] = plaque; else s.plaques.push(plaque);
+    this.settle('That one’s going on the wall.');
+    this.emit('mounted', { ...plaque, down: down?.goop || null });
+    this.saveStore.save(s);
+    return true;
+  }
+
+  // ----- Old Wiggs -----
+
+  /** Everything Old Wiggs could know about when you walk in. */
+  wiggsContext() {
+    const s = this.state, name = (id) => GOOPS.find((g) => g.id === id)?.name;
+    const since = s.catchLog.filter((e) => e.at > s.wiggs.visit && s.wiggs.visit > 0);
+    const worth = (e) => (e.goop === 'sleeper' ? 100 : 0) + (e.shiny ? 50 : 0) + RANK[e.rarity] * 10 + (e.qualityGrade === 'Flawless' ? 8 : 0) + (e.firstTime ? 5 : 0);
+    const best = since.reduce((a, b) => (!a || worth(b) > worth(a) ? b : a), null);
+    const dex = Object.values(s.dex);
+    return {
+      time: this.timeOfDay, weather: s.weather, front: this.front?.weather || null, fullMoon: this.fullMoon && this.timeOfDay === 'Night', moonIn: (3 - this.moon + 5) % 5,
+      frenzy: s.frenzy ? SPOT_BY[s.frenzy].name : null,
+      visitor: s.visitor ? { goop: name(s.visitor.goop), spot: SPOT_BY[s.visitor.spot]?.name } : null,
+      quest: s.quest.i, dex: this.dexCount, notes: s.notes.length, caught: s.stats.caught, essence: s.essence,
+      secrets: s.discovered.filter((id) => SPOT_BY[id]?.secret), buddy: s.buddy ? name(s.buddy) : null, rod: RODS[s.equip.rod]?.name,
+      tanks: s.tank.tanks.length, residents: s.tank.tanks.reduce((n, t) => n + (t.fish?.length || 0), 0),
+      legends: GOOPS.filter((g) => g.rarity === 'Legendary' && s.dex[g.id]).length, shinies: dex.filter((d) => d.shiny).length,
+      lost: s.wiggs.lost ? name(s.wiggs.lost) : null, away: Math.max(0, s.day - s.wiggs.day),
+      news: best ? { ...best, name: name(best.goop), rank: RANK[best.rarity], grade: best.qualityGrade, record: !best.firstTime && s.dex[best.goop]?.best === best.size, size: best.size } : null,
+      trust: this.trust.lv, trustName: this.trust.name, plaques: s.plaques.map((q) => name(q.goop)), friend: s.friends.filter((f) => f.times >= 2).map((f) => name(f.goop)).at(-1) || null,
+      told: s.wiggs.told, heard: s.wiggs.heard,
+    };
+  }
+
+  /** Walk into the shack: he greets you with whatever is most worth mentioning. */
+  visitWiggs() {
+    const text = helloLine(this.wiggsContext(), this.rng);
+    this.state.wiggs.visit = Date.now(); this.state.wiggs.day = this.state.day;
+    return text;
+  }
+
+  chatWiggs() {
+    const w = this.state.wiggs, line = chatLine(this.wiggsContext(), this.rng);
+    w.heard = [...w.heard.filter((id) => id !== line.id), line.id].slice(-40);
+    if (line.id === 'c-lost') w.lost = null;
+    this.saveStore.save(this.state);
+    return line.text;
+  }
+
+  get openTales() { return openTales(this.wiggsContext()); }
+
+  /** Hear one of his tales to the end. Pays once; it stays in the book to read again. */
+  finishTale(id) {
+    if (!this.openTales.some((t) => t.id === id)) return false;
+    this.state.wiggs.told.push(id);
+    this.state.essence += TALE_REWARD;
+    this.emit('tale', { id, reward: TALE_REWARD });
+    this.saveStore.save(this.state);
+    return true;
+  }
+
+  /** The weather on its way: what is coming and how close it is (0..1), or null when nothing is changing. */
+  get front() {
+    const s = this.state;
+    if (s.nextWeather === s.weather || s.clock < FRONT_START) return null;
+    return { weather: s.nextWeather, amount: Math.min(1, (s.clock - FRONT_START) / (1 - FRONT_START)) };
+  }
+
+  /** The day moves on while you walk, watch or shop. It holds still while a line is in the water. */
+  passTime(dt) {
+    if (this.busy || !(dt > 0)) return false;
+    const turned = this.addClock(Math.min(dt, 1) / PHASE_SECONDS);
+    if (turned) this.saveStore.save(this.state);
+    return turned;
+  }
+
+  addClock(amount) {
+    const s = this.state;
+    const had = this.front?.weather;
+    s.clock += amount;
+    if (s.clock >= 1 - 1e-6) { this.turnTime(); return true; }
+    const front = this.front;
+    if (front && !had) this.emit('front', { weather: front.weather });
+    return false;
+  }
+
+  /** Every cast moves the day on by a third of its current part. */
   advanceClock() {
     const s = this.state;
     s.casts += 1;
-    if (s.casts % CASTS_PER_TIME !== 0) return;
+    this.addClock(1 / CASTS_PER_TIME);
+  }
+
+  /** The next part of the day: the forecast weather arrives and a new forecast is made. */
+  turnTime() {
+    const s = this.state;
+    s.clock = 0;
     s.timeIndex = (s.timeIndex + 1) % TIMES.length;
     for (const id of Object.keys(s.activity)) {
       s.activity[id] = Math.max(0, s.activity[id] - 1);
@@ -1963,7 +2122,8 @@ export class FishingGame {
     const newDay = s.timeIndex === 0;
     if (newDay) { s.day += 1; s.caughtToday = 0; }
     const entries = Object.entries(WEATHER).map(([id, w]) => ({ id, weight: w.weight }));
-    s.weather = weightedPick(entries, this.rng)?.id || 'clear';
+    s.weather = s.nextWeather;
+    s.nextWeather = weightedPick(entries, this.rng)?.id || 'clear';
     // a feeding frenzy breaks out somewhere for this part of the day (or not)
     const open = this.openSpots();
     s.frenzy = this.rng() < 0.4 && open.length ? open[Math.floor(this.rng() * open.length) % open.length].id : null;
@@ -2044,7 +2204,8 @@ export class FishingGame {
       if (pressed) {
         this.phase = PHASES.FIGHT;
         const m = this.castCtx?.fightMods || this.mods();
-        const specimenSize = rollGoopSize(this.goop, this.rng, m.sizeExp);
+        const specimenSize = this.friend ? grownSize(this.friend.size, this.goop.size[1], this.rng) : rollGoopSize(this.goop, this.rng, m.sizeExp);
+        if (this.friend) this.emit('friend', { goop: this.goop.id, times: this.friend.times, from: this.friend.size });
         this.fight = makeFight(this.goop, this.state.gear, { forceMul: m.forceMul ?? this.weather.forceMul * m.force, rng: this.rng, reel: m.reel, zone: m.zone, lunge: m.lunge, snapGuard: m.snapGuard, size: specimenSize, currentFlow: !!m.currentFlow, crystalShift: !!m.crystalShift, sporeBloom: !!m.sporeBloom, deepPressure: !!m.deepPressure, wreckSnags: !!m.wreckSnags });
         const timing = hookTiming(this.timer);
         const perfect = timing.grade === 'perfect';
@@ -2089,6 +2250,7 @@ export class FishingGame {
         this.phase = PHASES.ESCAPED;
         this.state.stats.escaped += 1;
         this.message = `${this.goop.name} broke free!`;
+        if (RANK[this.goop.rarity] >= 2) this.state.wiggs.lost = this.goop.id; // Old Wiggs hears about these
         this.emit('escaped', { goop: this.goop.id });
         this.saveStore.save(this.state);
       }
@@ -2110,7 +2272,7 @@ export class FishingGame {
     if (ctx.bait === 'golden') odds *= 2;
     if (this.fullMoon && ctx.time === 'Night') odds *= 2;
     odds *= mods.shiny;
-    const shiny = this.rng() > 1 - odds;
+    const shiny = this.friend?.shiny || this.rng() > 1 - odds;
     const record = prev.best == null || size > prev.best;
     const quality = evaluateSpecimenQuality(this.fight);
     const qualityKey = quality.grade.toLowerCase();
@@ -2160,6 +2322,12 @@ export class FishingGame {
     this.lastCatch.logEntry = logEntry;
     this.message = `${shiny ? '✦ Shiny ' : ''}${g.name} caught! +${reward} Essence`;
     if (firstTime) this.lastCatch.tank = this.houseGoop(id);
+    // From the second one on, what happens to it is up to you.
+    const friend = this.friend ? { from: this.friend.size, times: this.friend.times } : null;
+    this.lastCatch.friend = friend;
+    const about = { goop: id, rarity: g.rarity, grade: quality.grade, shiny, size, spot: logEntry.spot, day: s.day, record: record && !firstTime, friend };
+    this.choice = firstTime ? null : { ...about, trust: trustFor(about), keep: keepBonus(reward), mount: worthMounting(about), swap: s.plaques.length >= PLAQUES ? this.humblestPlaque() : null };
+    this.lastCatch.choice = this.choice;
     this.emit('catch', this.lastCatch);
     this.emit('research', this.recordHabitatResearch(ctx, g, this.fight));
     this.questTick('catch');
@@ -2382,12 +2550,15 @@ export class FishingGame {
   mods(ctx = { weather: this.state.weather, time: this.timeOfDay }, zone = this.zone()) {
     const base = tackleMods(this.state.equip, this.state.owned, ctx);
     const habitat = ctx.habitatMods || this.habitatModifiers(zone);
+    const trust = trustMods(this.state.trust);
     return {
       ...base,
-      bite: base.bite * habitat.bite,
+      bite: base.bite * habitat.bite * trust.bite,
+      force: base.force * trust.force,
+      legend: base.legend * trust.legend,
       rare: base.rare * habitat.rare,
-      essence: base.essence * habitat.essence,
-      shiny: base.shiny * habitat.shiny,
+      essence: base.essence * habitat.essence * (1 + this.state.plaques.length * PLAQUE_BONUS),
+      shiny: base.shiny * habitat.shiny * trust.shiny,
     };
   }
 
@@ -2455,6 +2626,7 @@ export class FishingGame {
     const s = this.state;
     if (!c || this.busy || s.essence < c.cost) return false;
     if (id === 'hourglass') {
+      s.clock = 0;
       s.timeIndex = (s.timeIndex + 1) % TIMES.length;
       if (s.timeIndex === 0) { s.day += 1; s.caughtToday = 0; }
       this.message = `⏳ Time flies… it’s ${this.timeOfDay.toLowerCase()} now.`;
@@ -2463,6 +2635,7 @@ export class FishingGame {
     } else if (id === 'totem') {
       if (!WEATHER[arg] || arg === s.weather) return false;
       s.weather = arg;
+      s.clock = Math.min(s.clock, FRONT_START); // the weather you paid for gets time to settle in
       this.message = `🌦️ The totem hums… ${WEATHER[arg].label.toLowerCase()} rolls in.`;
       this.emit('clock', { time: this.timeOfDay, weather: s.weather, day: s.day, frenzy: s.frenzy });
     } else if (id === 'flare') {

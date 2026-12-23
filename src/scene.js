@@ -2,6 +2,7 @@
 // The pond is one continuous shoreline. The camera walks along it; every layer scrolls at its
 // own depth so near things slide past faster than far ones.
 import { PHASES, SPOTS, NOTES, SPOT_BY, GOOPS, RODS, SKINS, LINES, BAITS, encounterPool } from './game.js';
+import { skyAt, gradeSteps, weatherTarget, chaseDay } from './sky.js';
 import { evaluateWildlifeBehavior, wildlifeNeeds, habitatReturnOffset, habitatInteractionMotion, habitatInteractionWaterCue, resolveWildlifeSighting, wildlifeDisplayProfile } from './wildlife.js';
 
 export const W = 1920;
@@ -146,25 +147,6 @@ function mulberry(seed) {
 }
 
 // ---------- look tables ----------
-
-const SKIES = {
-  Dawn: { stops: ['#1f2350', '#5b3d78', '#c46c86', '#ffb27f'], sun: '#ffd9a0', sunY: 0.78, cloud: ['#ffc6b0', '#7c5a8c'], stars: 0.25, light: '#ffb98a' },
-  Day: { stops: ['#2f78c8', '#4f9ddd', '#8fcdf0', '#d6f1ff'], sun: '#fff8dc', sunY: 0.18, cloud: ['#ffffff', '#9fb8d6'], stars: 0, light: '#fff3d0' },
-  Dusk: { stops: ['#14123a', '#4a2560', '#b8456a', '#ff9150'], sun: '#ffb070', sunY: 0.86, cloud: ['#ff9f7a', '#4b2a5c'], stars: 0.35, light: '#ff8a50' },
-  Night: { stops: ['#03081c', '#0a1940', '#173062', '#2c5288'], sun: '#eef6ff', sunY: 0.22, cloud: ['#8fb0d8', '#1a2c50'], stars: 1, light: '#a8c8ff' },
-};
-const STORM_SKY = ['#151a26', '#232b3c', '#384457', '#56637a'];
-const TIME_GRADE = {
-  Dawn: [['screen', '#3a2e5c', 0.35], ['soft-light', '#ff9a78', 0.75], ['multiply', '#f0d0e0', 0.25]],
-  Day: [['screen', '#4f7fa8', 0.32], ['soft-light', '#fff0c0', 0.7], ['overlay', '#7fa0b0', 0.25]],
-  Dusk: [['soft-light', '#ff6a3a', 0.6], ['multiply', '#c080b8', 0.35], ['screen', '#2a1030', 0.15]],
-  Night: [['multiply', '#d8e4ff', 0.12]],
-};
-const WEATHER_GRADE = {
-  clear: [], rain: [['multiply', '#7d8ea6', 0.35]],
-  fog: [['screen', '#8c9eaa', 0.2], ['saturation', '#808080', 0.2]],
-  storm: [['multiply', '#4f5a70', 0.6]],
-};
 
 // Ambient colour of each stretch of shore, blended in as you walk near it.
 const SPOT_TINT = {
@@ -314,8 +296,11 @@ export class Scene {
     this.particles = [];
     this.ripples = [];
     this.grades = new Map();
-    this.gradeKey = '';
-    this.fade = null;
+    this.gradeSlots = new Map();
+    this.gradeBudget = 1;
+    this.dayPos = null;
+    this.wx = null;
+    this.sky = skyAt(1);
     this.flash = 0;
     this.bolt = null;
     this.nextBolt = 3;
@@ -402,7 +387,7 @@ export class Scene {
     const h = Math.round(w * H / W);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w; this.canvas.height = h;
-      this.grades.clear(); this.gradeKey = ''; this.fade = null; this.vignette = null;
+      this.grades.clear(); this.gradeSlots.clear(); this.vignette = null;
     }
     this.far = this.far && this.far.width === w ? this.far : makeCanvas(w, h);
     this.px = w / W;
@@ -419,14 +404,7 @@ export class Scene {
 
   // ----- graded layer cache -----
 
-  gradeOps(time, weather, haze = 0) {
-    const ops = [...(TIME_GRADE[time] || []), ...(WEATHER_GRADE[weather] || [])];
-    if (haze > 0) {
-      const col = weather === 'storm' ? STORM_SKY[2] : time === 'Day' ? '#8fb8d8' : SKIES[time].stops[time === 'Night' ? 3 : 1];
-      ops.push(['screen', col, haze * (time === 'Day' ? 0.6 : 0.55)]);
-    }
-    return ops;
-  }
+  gradeOps(time, weather, haze = 0) { return gradeSteps(this.sky, haze); }
 
   graded(key, ops) {
     const img = this.a[key];
@@ -434,6 +412,15 @@ export class Scene {
     const id = `${key}|${JSON.stringify(ops)}`;
     let c = this.grades.get(id);
     if (c) return c;
+    // As the light changes, repaint one layer per frame and keep showing the old one until its turn.
+    const slot = `${key}|${ops.slot ?? 0}`;
+    const old = this.gradeSlots.get(slot);
+    if (old && this.grades.has(old)) {
+      if (this.gradeBudget <= 0) return this.grades.get(old);
+      this.gradeBudget -= 1;
+      this.grades.delete(old);
+    }
+    this.gradeSlots.set(slot, id);
     const s = Math.min(1, Math.max(0.5, this.px * 1.15));
     c = makeCanvas(img.width * s, img.height * s);
     const g = c.getContext('2d');
@@ -510,6 +497,9 @@ export class Scene {
       this.splash(this.bobber.x, this.bobber.y, 46, '#ffffff', 1.5);
       this.ring(this.bobber.x, this.bobber.y, 2.2);
       this.cam.shake = 14;
+    } else if (e.type === 'letGo') {
+      const from = this.reveal?.pos;
+      if (!e.detail.quiet && from) this.goodbye = { t: 0, id: e.detail.goop, shiny: e.detail.shiny, x: from.x, y: from.y, dir: Math.random() < 0.5 ? -1 : 1, warm: e.detail.trust };
     } else if (e.type === 'escaped') {
       this.goopReaction = null;
       this.snap = { t: 0, x: this.bobber.x, y: this.bobber.y };
@@ -601,16 +591,17 @@ export class Scene {
     this.walk = lerp(this.walk, clamp(Math.abs(input.walkSpeed || 0), 0, 1), 1 - Math.exp(-dt * 8));
     this.walkPhase += dt * this.walk * 9;
 
-    const key = `${time}|${weather}|${this.canvas.width}`;
-    if (key !== this.gradeKey) {
-      if (this.gradeKey && !this.reducedMotion) {
-        const snap = this.fade?.canvas && this.fade.canvas.width === this.canvas.width ? this.fade.canvas : makeCanvas(this.canvas.width, this.canvas.height);
-        snap.getContext('2d').drawImage(this.canvas, 0, 0);
-        this.fade = { canvas: snap, a: 1 };
-      }
-      this.gradeKey = key;
-      if (this.grades.size > 60) this.grades.clear();
+    // The light follows the real hour and the coming weather, easing so nothing ever snaps.
+    const dayTarget = game.state.timeIndex + (game.state.clock || 0);
+    const wxTarget = weatherTarget(weather, game.front);
+    this.dayPos = this.dayPos == null ? dayTarget : chaseDay(this.dayPos, dayTarget, dt);
+    if (!this.wx) this.wx = { ...wxTarget };
+    for (const k of Object.keys(wxTarget)) {
+      const d = wxTarget[k] - this.wx[k]; this.wx[k] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.22);
     }
+    this.sky = skyAt(this.dayPos, this.wx);
+    this.gradeBudget = 1;
+    if (this.grades.size > 140) { this.grades.clear(); this.gradeSlots.clear(); }
 
     // camera
     const drift = this.reducedMotion ? 0 : 1;
@@ -634,6 +625,7 @@ export class Scene {
     const disc = game.state.discovered;
     if (disc.length !== this.discLen) { this.discLen = disc.length; this.revealed = new Set(disc.filter((id) => SPOT_BY[id]?.secret)); }
     this.moonPhase = game.moon ?? 3;
+    this.trustLevel = game.trust?.lv || 0;
     const eq = game.state.equip || {};
     this.look = { style: RODS[eq.rod]?.style || 'wood', skin: eq.skin, bobber: eq.bobber, line: eq.line, lure: eq.lure };
     this.weatherNow = game.state.weather;
@@ -714,29 +706,25 @@ export class Scene {
     this.drawFireflies(g, base, time, weather, t);
     this.drawMotes(g, base, t, time);
     g.setTransform(s, 0, 0, s, cw / 2 - this.ox * s + this.sx * s, ch / 2 - this.oy * s + this.sy * s);
-    if (weather === 'rain' || weather === 'storm') this.drawRain(g, dt, t, weather === 'storm');
-    if (weather === 'fog') this.drawFogBand(g, t * 1.4, 0.3, 660, this.camX * 0.9);
+    if (this.sky.pour > 0.02) this.drawRain(g, dt, t, this.sky.storm > 0.5, this.sky.pour);
+    if (this.sky.fog > 0.02) this.drawFogBand(g, t * 1.4, 0.3 * this.sky.fog, 660, this.camX * 0.9);
     if (weather === 'storm') this.drawStorm(g, dt);
+    else if (game.front?.weather === 'storm') this.distantStorm(dt, game.front.amount);
 
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.drawGrade(g, time, weather, phase, game);
-    if (this.fade && !this.fade.done) {
-      this.fade.a -= dt / 1.4;
-      if (this.fade.a <= 0) this.fade.done = true;
-      else { g.globalAlpha = ease(this.fade.a); g.drawImage(this.fade.canvas, 0, 0); g.globalAlpha = 1; }
-    }
   }
 
   // ----- sky -----
 
   drawSky(g, time, weather, t) {
-    const sky = SKIES[time] || SKIES.Night;
-    const stops = weather === 'storm' ? STORM_SKY : sky.stops;
+    const sky = this.sky;
+    const stops = sky.stops;
     const top = -60, bottom = HZ + 60;
     const gr = g.createLinearGradient(0, top, 0, bottom);
     gr.addColorStop(0, stops[0]); gr.addColorStop(0.35, stops[1]); gr.addColorStop(0.75, stops[2]); gr.addColorStop(1, stops[3]);
     g.fillStyle = gr; g.fillRect(-160, top, W + 320, bottom - top + 40);
-    const cloudy = weather === 'storm' ? 1 : weather === 'rain' ? 0.75 : weather === 'fog' ? 0.5 : 0;
+    const cloudy = sky.cloudy;
     const starA = sky.stars * (1 - cloudy * 0.9);
     if (starA > 0.02) {
       g.globalCompositeOperation = 'lighter';
@@ -749,34 +737,21 @@ export class Scene {
       }
       g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     }
-    const bodyX = this.moonX(), bodyY = lerp(40, HZ, sky.sunY);
-    if (weather !== 'storm') {
-      const isMoon = time === 'Night';
+    const bodyX = this.moonX(), bodyY = lerp(40, HZ, sky.bodyY);
+    if (sky.storm < 0.85) {
+      const isMoon = sky.moon;
       const full = isMoon && this.moonPhase === 3;
-      const R = isMoon ? (full ? 88 : 68) : time === 'Day' ? 70 : 92;
-      const haloA = (1 - cloudy * 0.7) * (full ? 1.6 : isMoon && this.moonPhase === 0 ? 0.4 : 1);
+      const R = isMoon ? (full ? 88 : 68) : lerp(92, 70, sky.day);
+      const haloA = (1 - cloudy * 0.7) * (1 - sky.storm) * (isMoon ? [0.12, 0.22, 0.45, 1.6, 0.45][this.moonPhase] ?? 1 : 1);
       g.globalCompositeOperation = 'lighter';
       const halo = g.createRadialGradient(bodyX, bodyY, R * 0.6, bodyX, bodyY, R * 6);
       halo.addColorStop(0, hexA(sky.sun, 0.55 * haloA)); halo.addColorStop(0.3, hexA(sky.sun, 0.16 * haloA)); halo.addColorStop(1, hexA(sky.sun, 0));
       g.fillStyle = halo; g.fillRect(bodyX - R * 6, bodyY - R * 6, R * 12, R * 12);
       g.globalCompositeOperation = 'source-over';
-      g.globalAlpha = 1 - cloudy * 0.6;
+      g.globalAlpha = (1 - cloudy * 0.6) * (1 - sky.storm);
       if (isMoon) {
-        const mg = g.createRadialGradient(bodyX - R * 0.3, bodyY - R * 0.3, R * 0.1, bodyX, bodyY, R);
-        mg.addColorStop(0, '#ffffff'); mg.addColorStop(0.7, '#dce9ff'); mg.addColorStop(1, '#a9c0e8');
-        g.fillStyle = mg; g.beginPath(); g.arc(bodyX, bodyY, R, 0, 6.29); g.fill();
-        g.fillStyle = 'rgba(120,145,190,.28)';
-        for (const [cx, cy, cr] of [[-0.3, -0.2, 0.22], [0.25, 0.15, 0.16], [0.05, -0.45, 0.1], [-0.15, 0.4, 0.13], [0.42, -0.25, 0.09]]) {
-          g.beginPath(); g.arc(bodyX + cx * R, bodyY + cy * R, cr * R, 0, 6.29); g.fill();
-        }
-        // phase shadow (5-day cycle: new, crescent, half, full, waning)
-        const dx = { 0: 0.08, 1: 0.45, 2: 1.0, 4: -1.0 }[this.moonPhase];
-        if (dx != null) {
-          g.save(); g.beginPath(); g.arc(bodyX, bodyY, R + 1, 0, 6.29); g.clip();
-          g.fillStyle = hexA(stops[1], 0.93);
-          g.beginPath(); g.arc(bodyX - dx * R, bodyY - dx * R * 0.12, R * 1.02, 0, 6.29); g.fill();
-          g.restore();
-        }
+        const m = this.moonSprite(); const d = R * 2 * (m.width / (m.width - 8));
+        g.drawImage(m, bodyX - d / 2, bodyY - d / 2, d, d);
       } else {
         const sg = g.createRadialGradient(bodyX, bodyY, 0, bodyX, bodyY, R);
         sg.addColorStop(0, '#ffffff'); sg.addColorStop(0.55, sky.sun); sg.addColorStop(1, hexA(sky.sun, 0.9));
@@ -784,18 +759,37 @@ export class Scene {
       }
       g.globalAlpha = 1;
     }
-    const [lit, shade] = weather === 'storm' ? ['#6b7890', '#1a2030'] : sky.cloud;
-    const count = 4 + Math.round(cloudy * 3);
-    for (let i = 0; i < count; i++) {
+    const [lit, shade] = sky.cloudTint;
+    const count = 4 + cloudy * 3;
+    for (let i = 0; i < Math.ceil(count); i++) {
       const c = this.clouds[i];
       const span = W + 900;
       const x = ((c.x + t * c.v - this.camX * 0.02) % span + span) % span - 450;
       const spr = this.cloudSprites[c.sprite];
       const w = spr.width * c.s * (1 + cloudy * 0.6), h = spr.height * c.s * (1 + cloudy * 0.4);
-      g.globalAlpha = (time === 'Day' ? 0.85 : 0.6) * (0.6 + cloudy * 0.5);
+      g.globalAlpha = lerp(0.6, 0.85, sky.day) * (0.6 + cloudy * 0.5) * Math.min(1, count - i); // new clouds drift in faintly
       g.drawImage(this.tintCloud(c.sprite, lit, shade), x, c.y * (1 - cloudy * 0.3), w, h);
     }
     g.globalAlpha = 1;
+  }
+
+  /** Tonight's moon with its dark side cut away, so stars and sky show through a crescent. */
+  moonSprite() {
+    if (this.moonArt?.phase === this.moonPhase) return this.moonArt.c;
+    const R = 120, c = makeCanvas(R * 2 + 8, R * 2 + 8), g = c.getContext('2d'); g.translate(R + 4, R + 4);
+    const mg = g.createRadialGradient(-R * 0.3, -R * 0.3, R * 0.1, 0, 0, R);
+    mg.addColorStop(0, '#ffffff'); mg.addColorStop(0.7, '#dce9ff'); mg.addColorStop(1, '#a9c0e8');
+    g.fillStyle = mg; g.beginPath(); g.arc(0, 0, R, 0, 6.29); g.fill();
+    g.fillStyle = 'rgba(120,145,190,.28)';
+    for (const [cx, cy, cr] of [[-0.3, -0.2, 0.22], [0.25, 0.15, 0.16], [0.05, -0.45, 0.1], [-0.15, 0.4, 0.13], [0.42, -0.25, 0.09]]) { g.beginPath(); g.arc(cx * R, cy * R, cr * R, 0, 6.29); g.fill(); }
+    // 5-day cycle: new, crescent, half, full, waning
+    const dx = { 0: 0.08, 1: 0.45, 2: 1.0, 4: -1.0 }[this.moonPhase];
+    if (dx != null) {
+      g.globalCompositeOperation = 'destination-out'; g.filter = 'blur(2px)'; g.fillStyle = '#000'; g.globalAlpha = 0.9; // a trace of earthshine remains
+      g.beginPath(); g.arc(-dx * R, -dx * R * 0.12, R * 1.02, 0, 6.29); g.fill();
+    }
+    this.moonArt = { phase: this.moonPhase, c };
+    return c;
   }
 
   /** The moon drifts slowly across the sky as you walk round the pond. */
@@ -840,7 +834,7 @@ export class Scene {
         else f.drawImage(mimg, x, M.y, M.w, mh);
       }
     }
-    if (weather === 'fog') { base(0.15, f); this.drawFogBand(f, t, 0.5, HZ - 120, this.camX * 0.15); }
+    if (this.sky.fog > 0.02) { base(0.15, f); this.drawFogBand(f, t, 0.5 * this.sky.fog, HZ - 120, this.camX * 0.15); }
     // forest rows
     for (const row of [FAR.forestBack, FAR.forestFront]) {
       const img = this.graded('forest', this.gradeOps(time, weather, row.haze));
@@ -907,7 +901,7 @@ export class Scene {
     const d = 0.55;
     const top = HZ - 8, h = H - top + 40;
     const strips = this.quality.strips;
-    const amp = weather === 'storm' ? 9 : weather === 'rain' ? 6 : 3.5;
+    const amp = 3.5 + this.sky.rain * 2.5 + this.sky.storm * 5.5;
     const srcH = img.height / strips;
     const tw = W + 2;
     const tiles = this.tiles(d, tw, 0, 300);
@@ -929,11 +923,11 @@ export class Scene {
     const cw = this.canvas.width;
     g.setTransform(this.s, 0, 0, this.s, cw / 2 - this.ox * this.s + this.sx * this.s, this.canvas.height / 2 - this.oy * this.s + this.sy * this.s);
     this.drawReflection(g, time, weather, t);
-    const hcol = weather === 'storm' ? STORM_SKY[3] : SKIES[time].stops[3];
+    const hcol = this.sky.stops[3];
     const hz = g.createLinearGradient(0, HZ - 26, 0, HZ + 40);
-    hz.addColorStop(0, hexA(hcol, 0)); hz.addColorStop(0.45, hexA(hcol, time === 'Night' ? 0.22 : 0.3)); hz.addColorStop(1, hexA(hcol, 0));
+    hz.addColorStop(0, hexA(hcol, 0)); hz.addColorStop(0.45, hexA(hcol, lerp(0.3, 0.22, this.sky.night))); hz.addColorStop(1, hexA(hcol, 0));
     g.fillStyle = hz; g.fillRect(-160, HZ - 26, W + 320, 66);
-    if (weather !== 'storm') {
+    if (this.sky.storm < 0.95) {
       g.globalCompositeOperation = 'lighter';
       const n = 70, mx = this.moonX();
       for (let i = 0; i < n; i++) {
@@ -942,7 +936,7 @@ export class Scene {
         const spread = 30 + fr * 230;
         const x = mx + Math.sin(i * 12.9898 + t * 0.7) * spread;
         const pulse = Math.max(0, Math.sin(t * 3.1 + i * 1.7));
-        g.globalAlpha = pulse * (time === 'Day' ? 0.55 : 0.75) * (1 - fr * 0.6) * (weather === 'clear' ? 1 : 0.5);
+        g.globalAlpha = pulse * lerp(0.75, 0.55, this.sky.day) * (1 - fr * 0.6) * (1 - this.sky.cloudy * 0.6) * (1 - this.sky.storm) * clamp((1.15 - this.sky.bodyY) * 4, 0.15, 1);
         const w = 14 + fr * 46, hh = 2 + fr * 4;
         g.drawImage(this.dot, x - w / 2, y - hh / 2, w, hh);
       }
@@ -1454,7 +1448,7 @@ export class Scene {
       const srcH = (depth * 1.2 / strips) * k;
       const dy = hzPx - 6 * k + fr * depth * k * this.cam.zoom;
       const off = Math.sin(t * 1.6 + fr * 30) * (2 + fr * 10) * k;
-      g.globalAlpha = (1 - fr) * (time === 'Day' ? 0.3 : 0.4) * (weather === 'storm' ? 0.5 : 1);
+      g.globalAlpha = (1 - fr) * lerp(0.4, 0.3, this.sky.day) * (1 - this.sky.storm * 0.5);
       const sy = Math.max(0, srcY - srcH);
       g.save();
       g.translate(0, dy + (depth / strips) * k);
@@ -1557,7 +1551,7 @@ export class Scene {
   }
 
   drawLights(g, lights, x, y, w, h, t, time, reflect) {
-    const nightness = time === 'Night' ? 1 : time === 'Day' ? 0.25 : 0.7;
+    const nightness = 0.7 + this.sky.night * 0.3 - this.sky.day * 0.45;
     g.globalCompositeOperation = 'lighter';
     for (const l of lights) {
       const lx = x + w * l.fx, ly = y + h * l.fy;
@@ -1997,6 +1991,7 @@ export class Scene {
   drawFireflies(g, base, time, weather, t) {
     let k = { Night: 1, Dusk: 0.6, Dawn: 0.25, Day: 0 }[time] ?? 0;
     if (weather === 'rain') k *= 0.4; if (weather === 'storm') k = 0; if (weather === 'fog') k *= 0.7;
+    if (this.trustLevel >= 6) k = Math.max(k, time === 'Day' ? 0 : 0.6) * 1.5; // the pond lights up for its own
     if (!k) return;
     const d = 0.8;
     base(d);
@@ -2053,8 +2048,8 @@ export class Scene {
     g.globalAlpha = 1;
   }
 
-  drawRain(g, dt, t, storm) {
-    const n = storm ? 260 : 150, wind = storm ? 0.32 : 0.14;
+  drawRain(g, dt, t, storm, pour = 1) {
+    const n = Math.round((storm ? 260 : 150) * pour), wind = storm ? 0.32 : 0.14;
     g.strokeStyle = 'rgba(200,225,255,.42)'; g.lineCap = 'round';
     for (let i = 0; i < n; i++) {
       const r = this.rain[i];
@@ -2068,7 +2063,7 @@ export class Scene {
     const sheet = this.a.rain;
     if (sheet) {
       const fw = sheet.width / 8, frame = Math.floor(t * 14) % 8;
-      g.globalAlpha = storm ? 0.4 : 0.25;
+      g.globalAlpha = (storm ? 0.4 : 0.25) * pour;
       for (let x = -200; x < W + 200; x += 480) for (let y = -100; y < H; y += 480) g.drawImage(sheet, frame * fw, 0, fw, sheet.height, x, y, 480, 480);
       g.globalAlpha = 1;
     }
@@ -2078,6 +2073,15 @@ export class Scene {
     if (this.ripples.length > 60) return;
     const y = HZ + 20 + Math.random() * (H - HZ - 20);
     this.ripples.push({ x: Math.random() * W, y, t: 0, dur: 0.7, s: 0.12 + (y - HZ) / (H - HZ) * 0.3 });
+  }
+
+  /** Heat lightning below the horizon and a far-off rumble: a storm you can see coming. */
+  distantStorm(dt, amount) {
+    this.nextFar = (this.nextFar ?? 5) - dt * amount;
+    if (this.nextFar > 0) return;
+    this.nextFar = 5 + Math.random() * 6;
+    this.flash = Math.max(this.flash || 0, 0.16 + amount * 0.14);
+    this.onThunder?.(true);
   }
 
   drawStorm(g, dt) {
@@ -2712,7 +2716,32 @@ export class Scene {
     if (Math.random() < 0.6) this.particles.push({ kind: 'drop', x, y: y + 20, vx: (Math.random() - 0.5) * 80, vy: 40, life: 0, max: 0.5, size: 3, color: '#e8fdff', floor: j.y });
   }
 
+  /** Letting go: it dives back in, turns once to look at you, then swims off under the surface. */
+  drawGoodbye(g, dt) {
+    const b = this.goodbye; if (!b) return;
+    const art = b.shiny ? this.shinyArt(b.id) : this.a[`goop:${b.id}`];
+    b.t += dt;
+    if (!art || b.t > 4.2) { this.goodbye = null; return; }
+    const wy = 700, sx = W / 2 + b.dir * 60;
+    if (b.t < 0.6) { // the dive
+      const p = b.t / 0.6, x = lerp(b.x, sx, p), y = lerp(b.y, wy, p * p) - Math.sin(p * Math.PI) * 60, sc = lerp(1.2, 0.6, p);
+      g.save(); g.translate(x, y); g.rotate(b.dir * p * 0.9); g.scale(b.dir * sc, sc); g.drawImage(art, -art.width / 2, -art.height / 2); g.restore();
+      return;
+    }
+    if (!b.wet) {
+      b.wet = true; this.splash(sx, wy, 26, '#e8fdff', 1); this.ring(sx, wy, 1.8);
+      for (let i = 0; i < Math.min(9, 3 + b.warm); i++) this.particles.push({ kind: 'spark', x: sx + (Math.random() - 0.5) * 150, y: wy - 20 - Math.random() * 50, vx: (Math.random() - 0.5) * 30, vy: -50 - Math.random() * 40, life: 0, max: 1.6, size: 7, color: '#ffb0d0' });
+    }
+    const p = (b.t - 0.6) / 3.6, look = clamp((b.t - 1) / 0.8, 0, 1), away = ease(clamp((p - 0.3) / 0.7, 0, 1));
+    const face = b.t < 1.8 ? -b.dir : b.dir; // the look back
+    const x = sx + b.dir * away * 760, y = wy + 26 - away * 90 + Math.sin(b.t * 5) * 5, sc = 0.55 * (1 - away * 0.45);
+    g.save(); g.globalAlpha = 0.62 * (1 - away) * Math.min(1, look + 0.5);
+    g.translate(x, y); g.scale(face * sc, sc * 0.8); g.drawImage(art, -art.width / 2, -art.height / 2); g.restore(); g.globalAlpha = 1;
+    b.wake = (b.wake || 0) - dt; if (b.wake <= 0) { b.wake = 0.35; this.ring(x, y - 12, 0.5 * (1 - away) + 0.15); }
+  }
+
   drawReveal(g, game, dt, t) {
+    this.drawGoodbye(g, dt);
     const r = this.reveal;
     if (!r) return;
     if (game.phase !== PHASES.CAUGHT) { this.reveal = null; return; }
@@ -2794,7 +2823,7 @@ export class Scene {
       if (!tint || (sp.secret && !this.revealed.has(sp.id))) continue;
       const w = clamp(1 - Math.abs(this.camX - SPOT_X[sp.id]) / SPOT_GAP, 0, 1);
       if (w <= 0) continue;
-      g.globalCompositeOperation = 'soft-light'; g.globalAlpha = tint[1] * w * (time === 'Day' ? 0.6 : 1);
+      g.globalCompositeOperation = 'soft-light'; g.globalAlpha = tint[1] * w * lerp(1, 0.6, this.sky.day);
       g.fillStyle = tint[0]; g.fillRect(0, 0, cw, ch);
     }
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
@@ -2806,9 +2835,9 @@ export class Scene {
       this.vignette = v;
     }
     g.drawImage(this.vignette, 0, 0);
-    const sky = SKIES[time];
+    const sky = this.sky;
     g.globalCompositeOperation = 'soft-light';
-    g.globalAlpha = time === 'Night' ? 0.12 : 0.22;
+    g.globalAlpha = lerp(0.22, 0.12, sky.night);
     g.fillStyle = sky.light; g.fillRect(0, 0, cw, ch);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     if (this.flash > 0) {
