@@ -2087,3 +2087,24 @@ body {
 }
 @keyframes cardin-phone { from { transform: translateY(40px) scale(.94); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 650px) { .catch-card { animation-name: cardin-phone; } }
+
+/* Reedbed Hollow. */
+.side-btn[hidden] { display: none !important; }
+#hollowOverlay { position: absolute; inset: 0; z-index: 12; overflow: hidden; background: #06191b; color: #f2ffe9; border-radius: inherit; }
+#hollowOverlay[hidden] { display: none; }
+#hollowOverlay canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; cursor: pointer; }
+.scene.exploring > :is(#gameCanvas, .hud-top, .hud-left, .side-btns, .minimap, .walk-hint, .move-prompt, .fight-hud, .coach) { visibility: hidden; }
+.scene.exploring > .catch-card { z-index: 14; } .scene.exploring > .toast { visibility: hidden; }
+.hl-exit { position: absolute; top: 10px; left: 10px; min-height: 40px; padding: 0 14px; border-radius: 99px; border: 1px solid rgba(197, 230, 167, .5); background: rgba(6, 28, 24, .8); color: #eaffb0; font: 400 14px var(--display); letter-spacing: .05em; cursor: pointer; }
+.hl-head { position: absolute; top: 10px; right: 10px; text-align: right; pointer-events: none; text-shadow: 0 2px 6px #041412; }
+.hl-head b { display: block; font: 400 clamp(17px, 2.2vw, 26px)/1 var(--display); letter-spacing: .05em; color: #eaffb0; }
+.hl-chips { display: flex; gap: 5px; justify-content: flex-end; margin-top: 6px; }
+.hl-chips span { padding: 4px 9px; border-radius: 99px; background: rgba(6, 28, 24, .8); border: 1px solid rgba(197, 230, 167, .35); font-size: 12px; font-weight: 800; }
+.hl-note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(440px, calc(100% - 28px)); box-sizing: border-box; padding: 12px 16px; border-radius: 14px; background: linear-gradient(180deg, #fbf1d6, #ecd9ab); color: #3a2611; font-size: 14px; font-weight: 700; line-height: 1.4; text-align: center; box-shadow: 0 8px 22px rgba(0, 0, 0, .5); cursor: pointer; }
+.hl-note[hidden], .hl-act[hidden] { display: none; }
+.hl-note b { display: block; margin-bottom: 2px; font: 400 17px/1.1 var(--display); letter-spacing: .03em; color: #8a4f12; }
+.hl-act { position: absolute; right: 14px; bottom: 14px; min-height: 52px; padding: 0 20px; font-size: 17px; }
+@media (max-width: 650px) { .hl-note { bottom: auto; top: 66px; font-size: 13px; padding: 9px 12px; } .hl-act { right: 50%; transform: translateX(50%); bottom: 12px; } .hl-act:active { transform: translateX(50%) translateY(3px); } }
+/* The rod is stowed in here, so the marsh takes over the space of the fishing buttons. */
+.in-hollow .controls, .in-hollow .tip { display: none; }
+@media (max-width: 650px) { .scene.exploring { aspect-ratio: auto !important; height: min(64vh, 620px) !important; max-height: none !important; min-height: 0; } }

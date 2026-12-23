@@ -197,6 +197,30 @@ try {
     assert.deepEqual(errors, []);
     await context.close();
   });
+  // 10. Reedbed Hollow: walk in, walk about, find something, net a catch, and come back to a working pond.
+  await check('Reedbed Hollow can be explored and left', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const { page, errors } = await open(context);
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('#exploreBtn').isVisible(), false, 'no way in from the dock');
+    await page.evaluate(() => { const { game, walker } = window.__goop; game.spotUnlocked = () => true; walker.x = 960 + 2 * 1280; game.setShore(2); window.__goop.enterHollow(); });
+    await page.waitForFunction(() => window.__goop.hollow?.active);
+    const from = await page.evaluate(() => window.__goop.hollow.pos.x);
+    await page.keyboard.down('ArrowRight'); await page.waitForTimeout(700); await page.keyboard.up('ArrowRight');
+    assert.ok(await page.evaluate(() => window.__goop.hollow.pos.x) > from + 40, 'the arrow keys walk');
+    await page.evaluate(() => { window.__goop.hollow.pos = { x: 205, y: 1415 }; });
+    await page.waitForSelector('#hollowInteract:not([hidden])'); await page.locator('#hollowInteract').tap();
+    assert.equal(await page.evaluate(() => window.__goop.game.state.hollow.keepsakes.length), 1);
+    await page.evaluate(() => { const { game } = window.__goop; game.netCatch('gloop', 0.9); });
+    await page.waitForSelector('#catchCard:not([hidden])'); await page.locator('#ccChoice .ch').first().tap();
+    assert.equal(await page.locator('#catchCard').isHidden(), true);
+    await page.locator('.hl-exit').tap();
+    assert.equal(await page.locator('#gameCanvas').isVisible(), true);
+    assert.equal(await page.locator('#castBtn').isVisible(), true);
+    assert.equal(await page.evaluate(() => window.__goop.game.cast()), true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
 } finally {
   await browser?.close();
   server.close();

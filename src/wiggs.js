@@ -120,6 +120,9 @@ export const CHAT = [
   { id: 'c-trust5', w: 4, if: (c) => c.trust >= 5, t: () => 'Nell had that, you know. What you’ve got with them. I never told her how much I envied it.' },
   { id: 'c-plaque', w: 3, if: (c) => c.plaques?.length, t: (c) => `I dust your ${c.plaques[0]} every morning. I dust Harold too, so he doesn’t get jealous.` },
   { id: 'c-wall', w: 1, if: (c) => c.caught >= 10 && !c.plaques?.length, t: () => 'See that bare bit of wall? I’ve been saving it. Bring me something worth hanging.' },
+  { id: 'c-keep1', w: 4, if: (c) => c.keepsakes >= 1 && !c.keepsakesAll, t: () => 'Where did you find that? The Hollow? …She said she’d never go back in there. Put it on the shelf. Gently.' },
+  { id: 'c-keepall', w: 5, if: (c) => c.keepsakesAll, t: () => 'Every one of them. You know she left those for somebody to find. She just didn’t say who. That paint’s the exact blue, you know. We mixed it in a bucket.' },
+  { id: 'c-hollow', w: 1, if: (c) => c.dex >= 6 && !c.keepsakes, t: () => 'There’s a boardwalk behind the cattails. I built half of it. The good half. Mind the mist.' },
   // the craft
   { id: 'c-tip-bait', w: 1, t: () => 'Bait matters. Match what they like to eat and they’ll come running. Same as people.' },
   { id: 'c-tip-green', w: 1, t: () => 'Keep that needle in the green. The longer you hold it there, the faster they tire. You’re not pulling, you’re persuading.' },

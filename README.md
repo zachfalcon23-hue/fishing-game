@@ -76,6 +76,14 @@ The game has three places, switched with the buttons under the logo. Each has it
   - Goops swim at different depths (far ones are smaller and hazier), keep their distance from each other, and only the hungry ones chase food.
   - Visitors leave tips once a day based on what's in your tank.
 
+### Reedbed Hollow
+A marsh behind Cattail Reeds, reached with the 🥾 button when you stand there. Drag or use the arrow keys to walk, tap to go somewhere, `E` to look.
+- **Mist** hides what you have not explored and stays cleared.
+- **Bait plants** sprout in 7 of 20 patches each day. Walk over one to pick it.
+- **Three hidden pools**, once a day each: scoop with the hand net when a shadow crosses the ring. Two tries. The better centred, the better the grade. The Moonwell is livelier at night.
+- **Nell's lost things:** eight keepsakes that glint when you are near. All eight give 400 Essence and the Gloopy Gale paint.
+- `src/exploration.js` holds the world layout and rules (tested: everything can be reached on foot). `src/hollow.js` draws it from the pond's own art, under the same sky.
+
 ## Old Wiggs' story
 13 chapters that walk you through the whole game: first catches, bait, the paths, field notes, dodging lunges, each secret place, the GoopDex, frenzies, collections and Legendaries. Finished quests are turned in at the shack for Essence, rods, skins, bobbers and aquarium pieces. The finale sends you to the Deep Drop at night to catch **The Sleeper**, a quest-only Legendary. After the story ends it rises again on full-moon nights. A chip on the pond shows your current goal.
 

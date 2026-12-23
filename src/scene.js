@@ -578,6 +578,20 @@ export class Scene {
 
   // ----- main render -----
 
+  /** Ease the light towards the hour and the weather. The Hollow uses the same sky. */
+  updateSky(game, dt) {
+    const weather = game.state.weather;
+    // The light follows the real hour and the coming weather, easing so nothing ever snaps.
+    const dayTarget = game.state.timeIndex + (game.state.clock || 0);
+    const wxTarget = weatherTarget(weather, game.front);
+    this.dayPos = this.dayPos == null ? dayTarget : chaseDay(this.dayPos, dayTarget, dt);
+    if (!this.wx) this.wx = { ...wxTarget };
+    for (const k of Object.keys(wxTarget)) {
+      const d = wxTarget[k] - this.wx[k]; this.wx[k] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.22);
+    }
+    this.sky = skyAt(this.dayPos, this.wx);
+  }
+
   render(game, dt, input = {}) {
     this.t += dt;
     const t = this.t;
@@ -591,15 +605,7 @@ export class Scene {
     this.walk = lerp(this.walk, clamp(Math.abs(input.walkSpeed || 0), 0, 1), 1 - Math.exp(-dt * 8));
     this.walkPhase += dt * this.walk * 9;
 
-    // The light follows the real hour and the coming weather, easing so nothing ever snaps.
-    const dayTarget = game.state.timeIndex + (game.state.clock || 0);
-    const wxTarget = weatherTarget(weather, game.front);
-    this.dayPos = this.dayPos == null ? dayTarget : chaseDay(this.dayPos, dayTarget, dt);
-    if (!this.wx) this.wx = { ...wxTarget };
-    for (const k of Object.keys(wxTarget)) {
-      const d = wxTarget[k] - this.wx[k]; this.wx[k] += Math.sign(d) * Math.min(Math.abs(d), dt * 0.22);
-    }
-    this.sky = skyAt(this.dayPos, this.wx);
+    this.updateSky(game, dt);
     this.gradeBudget = 1;
     if (this.grades.size > 140) { this.grades.clear(); this.gradeSlots.clear(); }
 

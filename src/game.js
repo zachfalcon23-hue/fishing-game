@@ -1,5 +1,6 @@
 // Goop Fishing — game rules and state. No DOM access in this file so it can be unit tested in Node.
 import { HABITAT_INTERACTIONS, resolveHabitatInteraction } from './wildlife.js';
+import { HOLLOW, KEEPSAKE_ESSENCE, KEEPSAKES_REWARD, forageToday, makeNetting, sanitizeHollowSave } from './exploration.js';
 import { trustLevel, trustMods, trustFor, keepBonus, worthMounting, plaqueScore, grownSize, friendFor, FRIENDS_MAX, PLAQUES, PLAQUE_BONUS } from './trust.js';
 import { TALES, TALE_REWARD, chatLine, helloLine, openTales } from './wiggs.js';
 export { HABITAT_INTERACTIONS };
@@ -489,6 +490,7 @@ export const SKINS = {
   bubblegum: { name: 'Bubblegum', cost: 200, pal: { shaft: ['#5a1040', '#e050a8', '#ff9ad8', '#fff0fa'], grip: '#4a1a3a', reel: ['#ffffff', '#ff7ac8', '#8a1a5a'], tip: '#ff9ad8' }, desc: 'Sweet pink. Koi love it (not really).' },
   frost: { name: 'Frostbite', cost: 250, pal: { shaft: ['#0a2a40', '#3a9ad8', '#a6f6ff', '#ffffff'], grip: '#1a3040', reel: ['#ffffff', '#7ad8ff', '#0c4a66'], tip: '#a6f6ff' }, desc: 'Icy blues with a frosted tip.' },
   drip: { name: 'Goop Drip', cost: 400, drips: true, pal: { shaft: ['#2a0f4a', '#8a4bf0', '#c58bff', '#f3d2ff'], grip: '#1a0833', reel: ['#f3d2ff', '#c58bff', '#3a1a6a'], tip: '#c6ff5a' }, desc: 'Purple, dripping with green goop.' },
+  gale: { name: 'Gloopy Gale', cost: 0, quest: true, pal: { shaft: ['#0c1c34', '#1f4a7a', '#f2ead2', '#ffffff'], grip: '#5a3418', reel: ['#fff0c0', '#d9a441', '#5a3a10'], tip: '#ffcf5a' }, desc: 'Navy, cream and brass: the old boat’s colours. For finding everything Nell left in the Hollow.' },
   gold: { name: 'Gold Rush', cost: 600, pal: { shaft: ['#5a3a00', '#c8901a', '#ffd23a', '#fff6c0'], grip: '#3a2000', reel: ['#fffbe0', '#ffd23a', '#7a5000'], tip: '#fff27a' }, desc: 'Solid(ish) gold. Shows you mean business.' },
   galaxy: { name: 'Galaxy', cost: 900, anim: 'galaxy', pal: { shaft: ['#0a0418', '#3a1a7a', '#8a5aff', '#ffffff'], grip: '#0a0418', reel: ['#ffffff', '#8a5aff', '#1a0a3a'], tip: '#ffffff' }, desc: 'A swirl of stars that drifts along the rod.' },
   rainbow: { name: 'Prismatic', cost: 1200, anim: 'rainbow', pal: { shaft: ['#202020', '#ff4a4a', '#4affc8', '#ffffff'], grip: '#202020', reel: ['#ffffff', '#ff9aff', '#3a1a3a'], tip: '#ffffff' }, desc: 'Every colour at once, always moving.' },
@@ -1298,7 +1300,7 @@ export class SaveStore {
   fresh() {
     return {
       version: SAVE_VERSION, essence: 0, dex: {}, seen: [], notes: [], catchLog: [], day: 1, weather: 'clear', caughtToday: 0,
-      trust: 0, friends: [], plaques: [], wiggs: { told: [], heard: [], visit: 0, day: 1, lost: null }, timeIndex: 1, clock: 0, nextWeather: 'clear', casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
+      hollow: sanitizeHollowSave(null), trust: 0, friends: [], plaques: [], wiggs: { told: [], heard: [], visit: 0, day: 1, lost: null }, timeIndex: 1, clock: 0, nextWeather: 'clear', casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
       gear: { rod: 0, line: 0, lure: 0 }, stats: { caught: 0, escaped: 0, missed: 0, shiny: 0, perfect: 0, dodges: 0, bounties: 0, moves: 0 },
       bait: 'worm', baits: { sugar: 3, mud: 3 }, buddy: null, buddyLv: 0, sets: [], tips: [], finder: false,
       owned: { rods: ['twig'], skins: ['factory'], bobbers: ['classic'], lines: ['classic'], lures: {} },
@@ -1393,6 +1395,7 @@ export class SaveStore {
       const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(-60) : []);
       s.wiggs = { told: ids(w.told).filter((id) => TALES.some((t) => t.id === id)), heard: ids(w.heard), visit: Number(w.visit) > 0 ? Number(w.visit) : 0, day: Math.floor(num(w.day, s.day)), lost: GOOPS.some((g) => g.id === w.lost) ? w.lost : null };
     }
+    s.hollow = sanitizeHollowSave(p.hollow);
     s.trust = Math.max(0, Math.min(1e6, Math.floor(num(p.trust, 0))));
     {
       const real = (x) => x && typeof x === 'object' && GOOPS.some((g) => g.id === x.goop) && Number.isFinite(x.size) && x.size > 0;
@@ -1977,6 +1980,72 @@ export class FishingGame {
     return true;
   }
 
+  // ----- Reedbed Hollow -----
+
+  /** Plants and pools refresh with the day. */
+  hollowDay() {
+    const h = this.state.hollow;
+    if (h.day !== this.state.day) { h.day = this.state.day; h.picked = []; h.netted = []; }
+    return h;
+  }
+  hollowPlants() { const h = this.hollowDay(); return forageToday(h.day).filter((i) => !h.picked.includes(i)); }
+
+  pickPlant(i) {
+    if (!this.hollowPlants().includes(i)) return null;
+    const bait = HOLLOW.forage[i][2];
+    this.state.hollow.picked.push(i);
+    this.state.baits[bait] = (this.state.baits[bait] || 0) + 1;
+    this.emit('forage', { bait, i });
+    this.saveStore.save(this.state);
+    return bait;
+  }
+
+  findKeepsake(id) {
+    const h = this.state.hollow, item = HOLLOW.keepsakes.find((k) => k.id === id);
+    if (!item || h.keepsakes.includes(id)) return null;
+    h.keepsakes.push(id); this.state.essence += KEEPSAKE_ESSENCE;
+    const all = h.keepsakes.length === HOLLOW.keepsakes.length && !h.rewarded;
+    if (all) {
+      h.rewarded = true; this.state.essence += KEEPSAKES_REWARD.essence;
+      if (!this.state.owned.skins.includes(KEEPSAKES_REWARD.skin)) this.state.owned.skins.push(KEEPSAKES_REWARD.skin);
+    }
+    this.emit('keepsake', { ...item, have: h.keepsakes.length, of: HOLLOW.keepsakes.length, all });
+    this.saveStore.save(this.state);
+    return { item, all };
+  }
+
+  canNet(id) { return HOLLOW.pools.some((w) => w.id === id) && !this.hollowDay().netted.includes(id); }
+
+  /** Pick who is circling this pool right now and use up today's visit. */
+  startNetting(id) {
+    if (!this.canNet(id) || this.busy) return null;
+    const pool = HOLLOW.pools.find((w) => w.id === id), night = this.timeOfDay === 'Night';
+    const top = pool.top - (pool.night && !night ? 1 : 0);
+    const list = GOOPS.filter((g) => !g.needs && !g.quest && RANK[g.rarity] <= top && g.spots.some((x) => pool.spots.includes(x)));
+    const picks = [];
+    for (let k = 0; k < 3; k++) {
+      const left = list.filter((g) => !picks.includes(g)).map((g) => ({ g, weight: [10, 8, 4, 1.2][RANK[g.rarity]] * (this.knows(g.id) ? 1 : 1.4) }));
+      const p = weightedPick(left, this.rng); if (p) picks.push(p.g);
+    }
+    this.state.hollow.netted.push(id);
+    this.saveStore.save(this.state);
+    return makeNetting(pool, picks.map((g) => ({ id: g.id, rank: RANK[g.rarity] })), this.rng);
+  }
+
+  /** Lift the net: a real catch, graded on how well it was centred (score 0..1). */
+  netCatch(id, score = 0) {
+    const goop = GOOPS.find((g) => g.id === id); if (!goop || this.busy) return false;
+    if (this.choice) this.letGo({ quiet: true });
+    this.goop = goop; this.friend = null; this.lastCatch = null;
+    const spot = goop.spots.find((x) => ['reeds', 'lily', 'dock'].includes(x)) || 'reeds';
+    this.castCtx = { spot, researchSpot: spot, interaction: null, hot: true, bait: 'worm', frenzy: false, essenceMul: 1, weather: this.state.weather, time: this.timeOfDay };
+    this.fight = makeFight(goop, this.state.gear, { rng: this.rng, size: rollGoopSize(goop, this.rng, 2) });
+    Object.assign(this.fight, { caught: true, elapsed: 1, best: 1 + score * 0.5, hookGrade: score > 0.8 ? 'perfect' : score > 0.45 ? 'clean' : 'late', controlTime: 1, safeTime: 0.35 + score * 0.65 });
+    this.finishCatch();
+    this.lastCatch.netted = true;
+    return true;
+  }
+
   // ----- after the catch: let go, keep or mount -----
 
   get trust() { return trustLevel(this.state.trust); }
@@ -2047,6 +2116,7 @@ export class FishingGame {
       lost: s.wiggs.lost ? name(s.wiggs.lost) : null, away: Math.max(0, s.day - s.wiggs.day),
       news: best ? { ...best, name: name(best.goop), rank: RANK[best.rarity], grade: best.qualityGrade, record: !best.firstTime && s.dex[best.goop]?.best === best.size, size: best.size } : null,
       trust: this.trust.lv, trustName: this.trust.name, plaques: s.plaques.map((q) => name(q.goop)), friend: s.friends.filter((f) => f.times >= 2).map((f) => name(f.goop)).at(-1) || null,
+      keepsakes: s.hollow.keepsakes.length, keepsakesAll: s.hollow.rewarded,
       told: s.wiggs.told, heard: s.wiggs.heard,
     };
   }
@@ -2568,6 +2638,7 @@ export class FishingGame {
     const item = table?.[id];
     const s = this.state;
     if (!item || s.owned[kind].includes(id)) return false;
+    if (item.quest) return false; // earned, never sold
     if ((item.dex || 0) > this.dexCount || s.essence < item.cost) return false;
     s.essence -= item.cost;
     s.owned[kind].push(id);
