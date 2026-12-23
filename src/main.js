@@ -735,7 +735,11 @@ function render(dt) {
   setText('phaseTag', walking ? 'WALKING' : PHASE_TAG[p]);
   $('phaseTag').className = `chip phase ${walking ? '' : PHASE_CLASS[p] || ''}`;
   const w = game.state.weather;
-  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>`);
+  const front = game.front;
+  setHTML('weatherTag', `${ICON[game.timeOfDay]}${ICON[w] || ''}<span>${game.weather.label} · ${game.timeOfDay}</span>${front ? `<em class="front">${FRONT_SIGN[front.weather].short}</em>` : ''}`);
+  // The ring round the tag fills as this part of the day passes.
+  const clock = Math.round((game.state.clock || 0) * 100);
+  if (clock !== shownClock) { shownClock = clock; $('weatherTag').style.setProperty('--clock', `${clock}%`); $('weatherTag').title = `${game.timeOfDay}: ${clock}% gone${front ? `. ${FRONT_SIGN[front.weather].long}` : ''}`; }
   pumpNotes();
   if (game.message !== lastMessage) {
     lastMessage = game.message;
@@ -897,6 +901,14 @@ function addCatchProgress(amount, milestone) {
   pendingCatch.bonusEssence = (pendingCatch.bonusEssence || 0) + bonus;
   if (milestone) pendingCatch.progressMilestones.push(milestone);
 }
+let shownClock = -1;
+/** What you would notice on the shore before each kind of weather arrives. */
+const FRONT_SIGN = {
+  clear: { short: 'Clearing', long: 'A break in the clouds. The sky is clearing.' },
+  rain: { short: 'Rain soon', long: 'The air smells of rain. Clouds are gathering.' },
+  fog: { short: 'Fog soon', long: 'The far shore is going soft. Fog is rolling in.' },
+  storm: { short: 'Storm soon', long: 'Thunder, far off. A storm is on its way.' },
+};
 function handleEvents() {
   for (const e of game.events.splice(0)) {
     scene?.onEvent(e, game);
@@ -959,6 +971,7 @@ function handleEvents() {
       case 'bait': sfx.note(); lastLists = ''; break;
       case 'baitOut': notify(`Out of ${BAITS[d.bait].name} — back to worms. Restock in the bait box.`, 3000); lastLists = ''; break;
       case 'buddy': sfx.discover(); lastLists = ''; break;
+      case 'front': notify(`${{ clear: '🌤️', rain: '🌧️', fog: '🌫️', storm: '⛈️' }[d.weather]} ${FRONT_SIGN[d.weather].long}`, 3600); break;
       case 'discover':
         sfx.discover(); lastLists = '';
         setTimeout(() => { if (scene && game.here && game.state.spot === d.spot) { snaps[d.spot] = scene.snapshot(360); lastLists = ''; } }, 1600);
@@ -1701,6 +1714,7 @@ function loop(ts) {
   last = ts;
   updateWalk(dt);
   game.update(dt, { reel: reelHeld || tapLatch, steer: steerLatch });
+  if ($('loader').classList.contains('gone')) game.passTime(dt); // the day goes on while you explore
   sessionTelemetry.observe(game);
   sessionRefresh -= dt;
   if (sessionRefresh <= 0) { renderSessionTelemetry(); sessionRefresh = 0.5; }
@@ -1725,7 +1739,7 @@ function loop(ts) {
   if (hollow.active) near.reeds = 1;
   const f = game.phase === PHASES.FIGHT ? game.fight : null;
   sfx.updateWorld(dt, {
-    place: view, time: game.timeOfDay, weather: game.state.weather, near,
+    place: view, time: game.timeOfDay, weather: game.state.weather, near, front: game.front,
     frenzy: !!game.state.frenzy, fighting: !!f,
     fight: f ? { tension: f.tension, rank: RANK[f.goop?.rarity] ?? 0, stage: Math.max(0, (f.stage || 1) - 1), move: f.move?.type || null } : null,
   });
@@ -2015,7 +2029,7 @@ async function boot() {
     sfx.catch(GOOPS.find((g) => g.id === pendingCatch.goop)?.rarity, pendingCatch.shiny);
     pendingCatch = null;
   };
-  scene.onThunder = () => sfx.thunder();
+  scene.onThunder = (far) => sfx.thunder(far);
   tank = new Tank($('tankCanvas'), assets, scene);
   tank.sync(game.state, 0);
   const exploreBtn = document.createElement('button');

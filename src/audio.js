@@ -83,15 +83,15 @@ export class Sfx {
   bump() { this.tone({ f0: 160, f1: 90, dur: 0.18, type: 'triangle', gain: 0.18 }); }
   coin() { this.tone({ f0: 988, dur: 0.08, type: 'square', gain: 0.08 }); this.tone({ f0: 1319, dur: 0.18, type: 'square', gain: 0.08, delay: 0.07 }); }
   /** A crack, then a long roll that swells and fades across the sky. */
-  thunder() {
+  thunder(far = false) {
     if (!this.ready) return;
-    this.noiseBurst({ dur: 0.35, type: 'highpass', f0: 2500, f1: 500, gain: 0.3, attack: 0.004 });
-    if (!this.world) { this.noiseBurst({ dur: 2.2, f0: 500, f1: 40, gain: 0.8, attack: 0.02 }); return; }
+    if (!far) this.noiseBurst({ dur: 0.35, type: 'highpass', f0: 2500, f1: 500, gain: 0.3, attack: 0.004 });
+    if (!this.world) { if (!far) this.noiseBurst({ dur: 2.2, f0: 500, f1: 40, gain: 0.8, attack: 0.02 }); return; }
     const c = this.ctx; const t = c.currentTime + 0.05; const dur = 4 + Math.random() * 2;
     const src = c.createBufferSource(); src.buffer = this.world.buf.brown; src.loop = true;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur);
-    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.9, t + 0.06);
-    for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime((0.25 + Math.random() * 0.6) * (1 - k / 7), t + (k * dur) / 6.5);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(far ? 180 : 700, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); const loud = far ? 0.45 : 1; g.gain.linearRampToValueAtTime(0.9 * loud, t + (far ? 0.9 : 0.06));
+    for (let k = 1; k < 6; k++) g.gain.linearRampToValueAtTime((0.25 + Math.random() * 0.6) * (1 - k / 7) * loud, t + (far ? 0.9 : 0) + (k * dur) / 6.5);
     g.gain.linearRampToValueAtTime(0, t + dur);
     src.connect(lp).connect(g); g.connect(this.world.outdoor); g.connect(this.world.wet);
     src.start(t, Math.random() * 4); src.stop(t + dur + 0.1);

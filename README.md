@@ -98,7 +98,7 @@ The game has three places, switched with the buttons under the logo. Each has it
 
   Each spot pays a discovery bonus on your first visit and a one-time bonus when you catch every species there. Secrets pay 60 Essence when found and stay found.
 - **Conditions and events:**
-  - Time of day advances every 3 casts and the weather re-rolls at each change. Some Goops prefer certain conditions; others (most Legendaries) need them.
+  - The day moves on with a third of a phase per cast, and on its own (3 minutes per phase) while your line is out of the water. The rim of the weather chip fills as it passes. Weather is forecast one phase ahead: from 45% of the way through you see clouds gather, hear wind and far thunder, and the chip says what is coming (`game.front`). `src/sky.js` blends the light; layers repaint one per frame. Some Goops prefer certain conditions; others (most Legendaries) need them.
   - **Feeding frenzy:** at each change of time there is a 40% chance of a frenzy at one open spot: Goops leap out of the water there, bites come twice as fast, rare odds rise and catches pay ×1.5.
   - **Visitor:** each day a Rare or Epic Goop visits a spot it doesn't normally live at.
   - **Moon:** a 5-day cycle drawn in the night sky. On a full moon night Legendaries are twice as likely and shiny odds double.

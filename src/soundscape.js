@@ -30,15 +30,17 @@ export function ambienceMix(state = {}) {
   const storm = weather === 'storm';
   const fog = weather === 'fog';
   const indoor = place !== 'pond';
+  // A front on its way: wind rises and animals go quiet before the rain falls.
+  const near2 = state.front && (state.front.weather === 'rain' || state.front.weather === 'storm') ? clamp01(state.front.amount) : 0;
   // Wildlife quietens while you fight so the fight sounds stay readable, and keeps its head down in a storm.
-  const calm = (state.fighting ? 0.45 : 1) * (storm ? 0.25 : wet ? 0.6 : 1);
+  const calm = (state.fighting ? 0.45 : 1) * (storm ? 0.25 : wet ? 0.6 : 1) * (1 - near2 * 0.6);
   const cave = Math.max(n('cave'), n('wreck') * 0.8, n('grotto') * 0.55);
   const reedy = Math.max(n('reeds'), n('lily') * 0.6, n('dock') * 0.35);
 
   const beds = {
     water: indoor ? 0.35 : lerp(1, 0.55, cave),
     surf: n('sandbar'),
-    wind: (storm ? 1 : wet ? 0.55 : fog ? 0.4 : 0.22) * (night ? 1.15 : 1) * (1 - cave * 0.7),
+    wind: Math.max(storm ? 1 : wet ? 0.55 : fog ? 0.4 : 0.22, near2 * (state.front?.weather === 'storm' ? 0.9 : 0.55)) * (night ? 1.15 : 1) * (1 - cave * 0.7),
     rain: weather === 'rain' ? 0.7 : storm ? 1 : 0,
     storm: storm ? 1 : 0,
     crickets: (night ? 1 : dusk ? 0.65 : 0) * (wet ? 0.25 : 1) * (1 - cave * 0.8),
