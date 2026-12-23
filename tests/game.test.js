@@ -120,7 +120,7 @@ test('pond activity rises where the player fishes, changes rare encounter weight
   assert.equal(g.activityAt('dock'), 1);
   assert.equal(g.ecosystemStatus().label, 'RIPPLES GATHERING');
   g.state.activity.dock = 3;
-  g.state.casts = CASTS_PER_TIME - 1;
+  g.state.clock = (CASTS_PER_TIME - 1) / CASTS_PER_TIME;
   g.advanceClock();
   assert.equal(g.activityAt('dock'), 2, 'activity fades one step when the water moves into a new time period');
   assert.equal(g.ecosystemStatus().label, 'FEEDING ACTIVITY');
@@ -403,7 +403,7 @@ test('specimen size is decided before the fight and changes its difficulty', () 
 
 test('fight handling stays locked to the weather and time of the cast', () => {
   const game = newGame({ rng: () => 0 });
-  game.state.casts = CASTS_PER_TIME - 1;
+  game.state.clock = (CASTS_PER_TIME - 1) / CASTS_PER_TIME;
   game.state.timeIndex = 1;
   game.state.weather = 'storm';
   game.state.equip.rod = 'storm';
@@ -760,7 +760,7 @@ test('bounties: three a day, progress on matching catches and pay out once', () 
   catchOne();
   assert.equal(g.state.essence, paid + 8, 'no second payout');
   // a new day brings new bounties
-  g.state.timeIndex = 3; g.state.casts = CASTS_PER_TIME - 1; g.phase = PHASES.IDLE;
+  g.state.timeIndex = 3; g.state.clock = (CASTS_PER_TIME - 1) / CASTS_PER_TIME; g.phase = PHASES.IDLE;
   g.cast();
   assert.equal(g.state.day, 2);
   assert.equal(g.state.bountyDay, 2);
@@ -1962,4 +1962,38 @@ test('coach explains a missed bite', () => {
   g.phase = PHASES.ESCAPED;
   g.fight = null;
   assert.match(coachTip(g).text, /Too slow/);
+});
+
+// ---------- living clock ----------
+import { PHASE_SECONDS, FRONT_START, WEATHER as WX } from '../src/game.js';
+test('the day passes on its own while you explore, and holds while a line is out', () => {
+  const g = newGame(); const start = g.state.timeIndex;
+  for (let i = 0; i < PHASE_SECONDS * 10 + 5; i++) g.passTime(0.1);
+  assert.equal(g.state.timeIndex, (start + 1) % 4);
+  g.cast(); const c = g.state.clock;
+  for (let i = 0; i < 500; i++) g.passTime(0.1);
+  assert.equal(g.state.clock, c, 'time waits for the catch');
+});
+
+test('weather is forecast, builds, then arrives', () => {
+  const g = newGame(); g.state.weather = 'clear'; g.state.nextWeather = 'storm'; g.state.clock = 0;
+  assert.equal(g.front, null, 'no sign yet');
+  g.events.length = 0;
+  g.addClock(FRONT_START + 0.1);
+  assert.equal(g.front.weather, 'storm');
+  assert.equal(g.events.filter((e) => e.type === 'front').length, 1);
+  const early = g.front.amount; g.addClock(0.2);
+  assert.ok(g.front.amount > early, 'it draws nearer');
+  assert.equal(g.events.filter((e) => e.type === 'front').length, 1, 'announced once');
+  g.addClock(0.5);
+  assert.equal(g.state.weather, 'storm');
+  assert.ok(g.state.nextWeather in WX);
+  assert.equal(g.state.clock, 0);
+});
+
+test('older saves keep their place in the day', () => {
+  const { store } = memStore(); const g = new FishingGame({ rng: () => 0.5, saveStore: store });
+  g.cast(); g.cast(); const raw = structuredClone(g.state); delete raw.clock; delete raw.nextWeather; raw.casts = 5;
+  store.save(raw); const s = store.load();
+  assert.ok(Math.abs(s.clock - 2 / 3) < 1e-9); assert.equal(s.nextWeather, 'clear');
 });

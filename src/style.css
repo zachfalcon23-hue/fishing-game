@@ -2002,3 +2002,35 @@ body {
   .rename-bubbles { display: none; }
   .rename-plaque.pop, .rename-field.shake, .tank-count b.renamed { animation: none; }
 }
+
+/* Music toggle: struck through when off. */
+#musicBtn { position: relative; }
+#musicBtn.off { opacity: .55; }
+#musicBtn.off::before { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }
+
+/* The weather chip doubles as a clock: its rim fills as this part of the day passes. */
+#weatherTag { position: relative; --clock: 0%; }
+#weatherTag::before {
+  content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(#fff27a var(--clock), rgba(255, 255, 255, .12) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+#weatherTag .front { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .02em; color: #fff27a; white-space: nowrap; }
+
+/* Wiggs' Tales: a small book of the stories he has told you. */
+.tale-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.tale-list button, .tale-list .locked div { width: 100%; min-height: 44px; box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 12px; font: 800 14px/1.2 var(--body); text-align: left; color: #fff2d0; background: linear-gradient(180deg, rgba(120, 78, 40, .55), rgba(70, 42, 20, .55)); border: 1px solid rgba(255, 214, 150, .28); cursor: pointer; }
+.tale-list span, #taleCount { font-size: 11px; font-weight: 800; letter-spacing: .05em; color: #c8b090; }
+.tale-list button:hover, .tale-list button:focus-visible { border-color: #ffd696; }
+.tale-list .locked div { cursor: default; opacity: .6; background: rgba(0, 0, 0, .25); border-style: dashed; }
+.tale-list .new button { border-color: #fff27a; box-shadow: 0 0 14px rgba(255, 242, 122, .25); }
+.tale-list .new span { color: #fff27a; }
+/* While he tells a story the lamp is all there is. */
+.shack-view .shack-scene::after { content: ''; display: block; position: absolute; inset: 0; width: auto; height: auto; pointer-events: none; z-index: 7; border: 0; transform: none; animation: none; opacity: 0; transition: opacity 1.2s; background: radial-gradient(circle at 17% 17%, transparent 12%, rgba(10, 4, 0, .72) 62%); }
+.shack-view .shack-scene.telling::after { opacity: 1; }
+.shack-view .quest-card .tale-head { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 0; font: 400 15px/1 var(--display, "Lilita One"), system-ui, sans-serif; letter-spacing: .05em; color: #ffd696; }
+.tale-list .more { text-align: center; font-size: 12px; font-weight: 700; color: #c8b090; }
+.speech-btns .reply { font-style: italic; text-transform: none; letter-spacing: 0; }
+.speech-btns .tale { border-color: #fff27a; color: #fff27a; }
+@media (prefers-reduced-motion: reduce) { .shack-scene::after { transition: none; } }

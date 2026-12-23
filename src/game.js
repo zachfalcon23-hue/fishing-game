@@ -1,5 +1,6 @@
 // Goop Fishing — game rules and state. No DOM access in this file so it can be unit tested in Node.
 import { HABITAT_INTERACTIONS, resolveHabitatInteraction } from './wildlife.js';
+import { TALES, TALE_REWARD, chatLine, helloLine, openTales } from './wiggs.js';
 export { HABITAT_INTERACTIONS };
 
 export const PHASES = Object.freeze({
@@ -326,6 +327,10 @@ export const WEATHER = {
 
 export const TIMES = ['Dawn', 'Day', 'Dusk', 'Night'];
 export const CASTS_PER_TIME = 3;
+/** Each part of the day also passes on its own while your line is out of the water, in this many seconds. */
+export const PHASE_SECONDS = 180;
+/** The next weather starts to show once this much of the current part of the day has gone. */
+export const FRONT_START = 0.45;
 
 /**
  * Per-habitat field research. Points come from catches plus new local evidence;
@@ -1292,7 +1297,7 @@ export class SaveStore {
   fresh() {
     return {
       version: SAVE_VERSION, essence: 0, dex: {}, seen: [], notes: [], catchLog: [], day: 1, weather: 'clear', caughtToday: 0,
-      timeIndex: 1, casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
+      wiggs: { told: [], heard: [], visit: 0, day: 1, lost: null }, timeIndex: 1, clock: 0, nextWeather: 'clear', casts: 0, spot: 'dock', shore: 0, discovered: ['dock'], completed: [],
       gear: { rod: 0, line: 0, lure: 0 }, stats: { caught: 0, escaped: 0, missed: 0, shiny: 0, perfect: 0, dodges: 0, bounties: 0, moves: 0 },
       bait: 'worm', baits: { sugar: 3, mud: 3 }, buddy: null, buddyLv: 0, sets: [], tips: [], finder: false,
       owned: { rods: ['twig'], skins: ['factory'], bobbers: ['classic'], lines: ['classic'], lures: {} },
@@ -1380,6 +1385,14 @@ export class SaveStore {
     s.caughtToday = Math.floor(num(p.caughtToday, 0));
     s.casts = Math.floor(num(p.casts, 0));
     s.timeIndex = Math.min(TIMES.length - 1, Math.floor(num(p.timeIndex, 1)));
+    // Older saves counted casts only; carry their place in the day over.
+    s.clock = Number.isFinite(p.clock) ? Math.min(0.999, Math.max(0, p.clock)) : (Math.floor(num(p.casts, 0)) % CASTS_PER_TIME) / CASTS_PER_TIME;
+    {
+      const w = p.wiggs && typeof p.wiggs === 'object' ? p.wiggs : {};
+      const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(-60) : []);
+      s.wiggs = { told: ids(w.told).filter((id) => TALES.some((t) => t.id === id)), heard: ids(w.heard), visit: Number(w.visit) > 0 ? Number(w.visit) : 0, day: Math.floor(num(w.day, s.day)), lost: GOOPS.some((g) => g.id === w.lost) ? w.lost : null };
+    }
+    s.nextWeather = Object.hasOwn(WEATHER, p.nextWeather) ? p.nextWeather : 'clear';
     s.weather = WEATHER[p.weather] ? p.weather : 'clear';
     s.dex = {};
     if (p.dex && typeof p.dex === 'object' && !Array.isArray(p.dex)) {
@@ -1950,11 +1963,92 @@ export class FishingGame {
     return true;
   }
 
-  /** Every few casts the time of day moves on; the weather is re-rolled at each change. */
+  // ----- Old Wiggs -----
+
+  /** Everything Old Wiggs could know about when you walk in. */
+  wiggsContext() {
+    const s = this.state, name = (id) => GOOPS.find((g) => g.id === id)?.name;
+    const since = s.catchLog.filter((e) => e.at > s.wiggs.visit && s.wiggs.visit > 0);
+    const worth = (e) => (e.goop === 'sleeper' ? 100 : 0) + (e.shiny ? 50 : 0) + RANK[e.rarity] * 10 + (e.qualityGrade === 'Flawless' ? 8 : 0) + (e.firstTime ? 5 : 0);
+    const best = since.reduce((a, b) => (!a || worth(b) > worth(a) ? b : a), null);
+    const dex = Object.values(s.dex);
+    return {
+      time: this.timeOfDay, weather: s.weather, front: this.front?.weather || null, fullMoon: this.fullMoon && this.timeOfDay === 'Night', moonIn: (3 - this.moon + 5) % 5,
+      frenzy: s.frenzy ? SPOT_BY[s.frenzy].name : null,
+      visitor: s.visitor ? { goop: name(s.visitor.goop), spot: SPOT_BY[s.visitor.spot]?.name } : null,
+      quest: s.quest.i, dex: this.dexCount, notes: s.notes.length, caught: s.stats.caught, essence: s.essence,
+      secrets: s.discovered.filter((id) => SPOT_BY[id]?.secret), buddy: s.buddy ? name(s.buddy) : null, rod: RODS[s.equip.rod]?.name,
+      tanks: s.tank.tanks.length, residents: s.tank.tanks.reduce((n, t) => n + (t.fish?.length || 0), 0),
+      legends: GOOPS.filter((g) => g.rarity === 'Legendary' && s.dex[g.id]).length, shinies: dex.filter((d) => d.shiny).length,
+      lost: s.wiggs.lost ? name(s.wiggs.lost) : null, away: Math.max(0, s.day - s.wiggs.day),
+      news: best ? { ...best, name: name(best.goop), rank: RANK[best.rarity], grade: best.qualityGrade, record: !best.firstTime && s.dex[best.goop]?.best === best.size, size: best.size } : null,
+      told: s.wiggs.told, heard: s.wiggs.heard,
+    };
+  }
+
+  /** Walk into the shack: he greets you with whatever is most worth mentioning. */
+  visitWiggs() {
+    const text = helloLine(this.wiggsContext(), this.rng);
+    this.state.wiggs.visit = Date.now(); this.state.wiggs.day = this.state.day;
+    return text;
+  }
+
+  chatWiggs() {
+    const w = this.state.wiggs, line = chatLine(this.wiggsContext(), this.rng);
+    w.heard = [...w.heard.filter((id) => id !== line.id), line.id].slice(-40);
+    if (line.id === 'c-lost') w.lost = null;
+    this.saveStore.save(this.state);
+    return line.text;
+  }
+
+  get openTales() { return openTales(this.wiggsContext()); }
+
+  /** Hear one of his tales to the end. Pays once; it stays in the book to read again. */
+  finishTale(id) {
+    if (!this.openTales.some((t) => t.id === id)) return false;
+    this.state.wiggs.told.push(id);
+    this.state.essence += TALE_REWARD;
+    this.emit('tale', { id, reward: TALE_REWARD });
+    this.saveStore.save(this.state);
+    return true;
+  }
+
+  /** The weather on its way: what is coming and how close it is (0..1), or null when nothing is changing. */
+  get front() {
+    const s = this.state;
+    if (s.nextWeather === s.weather || s.clock < FRONT_START) return null;
+    return { weather: s.nextWeather, amount: Math.min(1, (s.clock - FRONT_START) / (1 - FRONT_START)) };
+  }
+
+  /** The day moves on while you walk, watch or shop. It holds still while a line is in the water. */
+  passTime(dt) {
+    if (this.busy || !(dt > 0)) return false;
+    const turned = this.addClock(Math.min(dt, 1) / PHASE_SECONDS);
+    if (turned) this.saveStore.save(this.state);
+    return turned;
+  }
+
+  addClock(amount) {
+    const s = this.state;
+    const had = this.front?.weather;
+    s.clock += amount;
+    if (s.clock >= 1 - 1e-6) { this.turnTime(); return true; }
+    const front = this.front;
+    if (front && !had) this.emit('front', { weather: front.weather });
+    return false;
+  }
+
+  /** Every cast moves the day on by a third of its current part. */
   advanceClock() {
     const s = this.state;
     s.casts += 1;
-    if (s.casts % CASTS_PER_TIME !== 0) return;
+    this.addClock(1 / CASTS_PER_TIME);
+  }
+
+  /** The next part of the day: the forecast weather arrives and a new forecast is made. */
+  turnTime() {
+    const s = this.state;
+    s.clock = 0;
     s.timeIndex = (s.timeIndex + 1) % TIMES.length;
     for (const id of Object.keys(s.activity)) {
       s.activity[id] = Math.max(0, s.activity[id] - 1);
@@ -1963,7 +2057,8 @@ export class FishingGame {
     const newDay = s.timeIndex === 0;
     if (newDay) { s.day += 1; s.caughtToday = 0; }
     const entries = Object.entries(WEATHER).map(([id, w]) => ({ id, weight: w.weight }));
-    s.weather = weightedPick(entries, this.rng)?.id || 'clear';
+    s.weather = s.nextWeather;
+    s.nextWeather = weightedPick(entries, this.rng)?.id || 'clear';
     // a feeding frenzy breaks out somewhere for this part of the day (or not)
     const open = this.openSpots();
     s.frenzy = this.rng() < 0.4 && open.length ? open[Math.floor(this.rng() * open.length) % open.length].id : null;
@@ -2089,6 +2184,7 @@ export class FishingGame {
         this.phase = PHASES.ESCAPED;
         this.state.stats.escaped += 1;
         this.message = `${this.goop.name} broke free!`;
+        if (RANK[this.goop.rarity] >= 2) this.state.wiggs.lost = this.goop.id; // Old Wiggs hears about these
         this.emit('escaped', { goop: this.goop.id });
         this.saveStore.save(this.state);
       }
@@ -2455,6 +2551,7 @@ export class FishingGame {
     const s = this.state;
     if (!c || this.busy || s.essence < c.cost) return false;
     if (id === 'hourglass') {
+      s.clock = 0;
       s.timeIndex = (s.timeIndex + 1) % TIMES.length;
       if (s.timeIndex === 0) { s.day += 1; s.caughtToday = 0; }
       this.message = `⏳ Time flies… it’s ${this.timeOfDay.toLowerCase()} now.`;
@@ -2463,6 +2560,7 @@ export class FishingGame {
     } else if (id === 'totem') {
       if (!WEATHER[arg] || arg === s.weather) return false;
       s.weather = arg;
+      s.clock = Math.min(s.clock, FRONT_START); // the weather you paid for gets time to settle in
       this.message = `🌦️ The totem hums… ${WEATHER[arg].label.toLowerCase()} rolls in.`;
       this.emit('clock', { time: this.timeOfDay, weather: s.weather, day: s.day, frenzy: s.frenzy });
     } else if (id === 'flare') {

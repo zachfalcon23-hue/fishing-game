@@ -79,6 +79,8 @@ The game has three places, switched with the buttons under the logo. Each has it
 ## Old Wiggs' story
 13 chapters that walk you through the whole game: first catches, bait, the paths, field notes, dodging lunges, each secret place, the GoopDex, frenzies, collections and Legendaries. Finished quests are turned in at the shack for Essence, rods, skins, bobbers and aquarium pieces. The finale sends you to the Deep Drop at night to catch **The Sleeper**, a quest-only Legendary. After the story ends it rises again on full-moon nights. A chip on the pond shows your current goal.
 
+He also reacts to you. `src/wiggs.js` holds his small talk (conditional lines weighted so the moment comes first, never repeated until he runs out), greetings that lead with your biggest news since the last visit, and eight longer **Tales** about his sister Nell and the Gloopy Gale that open as you play. Tales can be read again from the shack.
+
 ## Systems
 - **86 Goop species** across 5 rarities, each with a portrait, a habitat, a favourite food, a fight pattern and a size range. 13 of them live only in the secret spots (regional variants of North Pond Goops).
 - **10 spots on one pond.** Spots on the path open at the GoopDex count shown:
@@ -98,7 +100,7 @@ The game has three places, switched with the buttons under the logo. Each has it
 
   Each spot pays a discovery bonus on your first visit and a one-time bonus when you catch every species there. Secrets pay 60 Essence when found and stay found.
 - **Conditions and events:**
-  - Time of day advances every 3 casts and the weather re-rolls at each change. Some Goops prefer certain conditions; others (most Legendaries) need them.
+  - The day moves on with a third of a phase per cast, and on its own (3 minutes per phase) while your line is out of the water. The rim of the weather chip fills as it passes. Weather is forecast one phase ahead: from 45% of the way through you see clouds gather, hear wind and far thunder, and the chip says what is coming (`game.front`). `src/sky.js` blends the light; layers repaint one per frame. Some Goops prefer certain conditions; others (most Legendaries) need them.
   - **Feeding frenzy:** at each change of time there is a 40% chance of a frenzy at one open spot: Goops leap out of the water there, bites come twice as fast, rare odds rise and catches pay ×1.5.
   - **Visitor:** each day a Rare or Epic Goop visits a spot it doesn't normally live at.
   - **Moon:** a 5-day cycle drawn in the night sky. On a full moon night Legendaries are twice as likely and shiny odds double.
@@ -154,6 +156,12 @@ Fight constants live in `tickFight` and `pullForce` in `src/game.js`. Balance wa
 ### Fight outcome reactions
 - Resolved signature moves now trigger a short creature reaction: a successful counter makes the Goop recoil and settle, while a failed counter makes it surge toward the lure with a sharper wake.
 - Reactions use the existing move outcome events and their timestamps. They expire automatically, are cleared on a new cast/catch/escape, and do not change combat state, controls, timing, rewards, or saves.
+
+## Sound and music
+Everything is synthesised in the browser; there are no audio files.
+- `src/soundscape.js`: `ambienceMix()` (pure, tested) decides bed levels and how often each creature calls from the spot, hour, weather and place. `Soundscape` plays it with stereo position, distance and reverb.
+- `src/music.js`: motif-based phrases over a progression for each time of day, storms, the shack and the aquarium, with rests between phrases. Fights add a pulse that follows line tension, a heartbeat for Rare and up, and drums at boss stages.
+- Players can turn music off separately from sound (♪ in the top bar). Audio pauses when the page is hidden.
 
 ## Website: loading, offline play, install and sharing
 
