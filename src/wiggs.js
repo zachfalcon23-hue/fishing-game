@@ -115,6 +115,11 @@ export const CHAT = [
   { id: 'c-legend', w: 3, if: (c) => c.legends >= 1, t: () => 'Once you’ve landed a Legendary you can’t un-know it. You’ll be washing dishes and there it’ll be, looking at you.' },
   { id: 'c-shiny', w: 3, if: (c) => c.shinies >= 1, t: () => 'The shiny ones know they’re shiny. Watch how they turn. Pure theatre.' },
   { id: 'c-lost', w: 5, if: (c) => c.lost, t: (c) => `Heard about the ${c.lost}. Don’t sulk. It’s telling its friends about you right now, and you come out of it very well.` },
+  { id: 'c-friend', w: 4, if: (c) => c.friend, t: (c) => `That ${c.friend} came back to you? On purpose? …I’ve waited forty years for one to do that. No, no, I’m happy for you. Pass me that rag.` },
+  { id: 'c-trust2', w: 3, if: (c) => c.trust >= 2, t: () => 'I’ve noticed they don’t scatter when you walk down the dock any more. They do when I do.' },
+  { id: 'c-trust5', w: 4, if: (c) => c.trust >= 5, t: () => 'Nell had that, you know. What you’ve got with them. I never told her how much I envied it.' },
+  { id: 'c-plaque', w: 3, if: (c) => c.plaques?.length, t: (c) => `I dust your ${c.plaques[0]} every morning. I dust Harold too, so he doesn’t get jealous.` },
+  { id: 'c-wall', w: 1, if: (c) => c.caught >= 10 && !c.plaques?.length, t: () => 'See that bare bit of wall? I’ve been saving it. Bring me something worth hanging.' },
   // the craft
   { id: 'c-tip-bait', w: 1, t: () => 'Bait matters. Match what they like to eat and they’ll come running. Same as people.' },
   { id: 'c-tip-green', w: 1, t: () => 'Keep that needle in the green. The longer you hold it there, the faster they tire. You’re not pulling, you’re persuading.' },

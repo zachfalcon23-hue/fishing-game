@@ -115,6 +115,8 @@ export class Sfx {
   moveFail() { this.tone({ f0: 220, f1: 110, dur: 0.3, type: 'sawtooth', gain: 0.1 }); this.noiseBurst({ dur: 0.2, f0: 800, f1: 200, gain: 0.25 }); }
   beat() { this.tone({ f0: 1200, f1: 900, dur: 0.05, type: 'square', gain: 0.07 }); this.noiseBurst({ dur: 0.06, type: 'bandpass', f0: 2500, f1: 1800, q: 4, gain: 0.12 }); }
   beatHit() { this.tone({ f0: 1568, dur: 0.1, type: 'sine', gain: 0.14 }); }
+  /** A soft plunge, then two warm notes: off it goes. */
+  letGo() { this.splash(); [587, 880].forEach((f, i) => this.tone({ f0: f, f1: f * 1.005, dur: 0.6, type: 'sine', gain: 0.12, delay: 0.18 + i * 0.16 })); }
   gong() { this.tone({ f0: 110, f1: 98, dur: 1.4, type: 'sine', gain: 0.25 }); this.tone({ f0: 220, f1: 196, dur: 1, type: 'triangle', gain: 0.08 }); this.tone({ f0: 330, dur: 0.6, type: 'sine', gain: 0.05 }); }
   wave() { this.noiseBurst({ dur: 1.6, type: 'lowpass', f0: 600, f1: 1400, gain: 0.08, attack: 0.6 }); }
 

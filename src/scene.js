@@ -497,6 +497,9 @@ export class Scene {
       this.splash(this.bobber.x, this.bobber.y, 46, '#ffffff', 1.5);
       this.ring(this.bobber.x, this.bobber.y, 2.2);
       this.cam.shake = 14;
+    } else if (e.type === 'letGo') {
+      const from = this.reveal?.pos;
+      if (!e.detail.quiet && from) this.goodbye = { t: 0, id: e.detail.goop, shiny: e.detail.shiny, x: from.x, y: from.y, dir: Math.random() < 0.5 ? -1 : 1, warm: e.detail.trust };
     } else if (e.type === 'escaped') {
       this.goopReaction = null;
       this.snap = { t: 0, x: this.bobber.x, y: this.bobber.y };
@@ -622,6 +625,7 @@ export class Scene {
     const disc = game.state.discovered;
     if (disc.length !== this.discLen) { this.discLen = disc.length; this.revealed = new Set(disc.filter((id) => SPOT_BY[id]?.secret)); }
     this.moonPhase = game.moon ?? 3;
+    this.trustLevel = game.trust?.lv || 0;
     const eq = game.state.equip || {};
     this.look = { style: RODS[eq.rod]?.style || 'wood', skin: eq.skin, bobber: eq.bobber, line: eq.line, lure: eq.lure };
     this.weatherNow = game.state.weather;
@@ -1987,6 +1991,7 @@ export class Scene {
   drawFireflies(g, base, time, weather, t) {
     let k = { Night: 1, Dusk: 0.6, Dawn: 0.25, Day: 0 }[time] ?? 0;
     if (weather === 'rain') k *= 0.4; if (weather === 'storm') k = 0; if (weather === 'fog') k *= 0.7;
+    if (this.trustLevel >= 6) k = Math.max(k, time === 'Day' ? 0 : 0.6) * 1.5; // the pond lights up for its own
     if (!k) return;
     const d = 0.8;
     base(d);
@@ -2711,7 +2716,32 @@ export class Scene {
     if (Math.random() < 0.6) this.particles.push({ kind: 'drop', x, y: y + 20, vx: (Math.random() - 0.5) * 80, vy: 40, life: 0, max: 0.5, size: 3, color: '#e8fdff', floor: j.y });
   }
 
+  /** Letting go: it dives back in, turns once to look at you, then swims off under the surface. */
+  drawGoodbye(g, dt) {
+    const b = this.goodbye; if (!b) return;
+    const art = b.shiny ? this.shinyArt(b.id) : this.a[`goop:${b.id}`];
+    b.t += dt;
+    if (!art || b.t > 4.2) { this.goodbye = null; return; }
+    const wy = 700, sx = W / 2 + b.dir * 60;
+    if (b.t < 0.6) { // the dive
+      const p = b.t / 0.6, x = lerp(b.x, sx, p), y = lerp(b.y, wy, p * p) - Math.sin(p * Math.PI) * 60, sc = lerp(1.2, 0.6, p);
+      g.save(); g.translate(x, y); g.rotate(b.dir * p * 0.9); g.scale(b.dir * sc, sc); g.drawImage(art, -art.width / 2, -art.height / 2); g.restore();
+      return;
+    }
+    if (!b.wet) {
+      b.wet = true; this.splash(sx, wy, 26, '#e8fdff', 1); this.ring(sx, wy, 1.8);
+      for (let i = 0; i < Math.min(9, 3 + b.warm); i++) this.particles.push({ kind: 'spark', x: sx + (Math.random() - 0.5) * 150, y: wy - 20 - Math.random() * 50, vx: (Math.random() - 0.5) * 30, vy: -50 - Math.random() * 40, life: 0, max: 1.6, size: 7, color: '#ffb0d0' });
+    }
+    const p = (b.t - 0.6) / 3.6, look = clamp((b.t - 1) / 0.8, 0, 1), away = ease(clamp((p - 0.3) / 0.7, 0, 1));
+    const face = b.t < 1.8 ? -b.dir : b.dir; // the look back
+    const x = sx + b.dir * away * 760, y = wy + 26 - away * 90 + Math.sin(b.t * 5) * 5, sc = 0.55 * (1 - away * 0.45);
+    g.save(); g.globalAlpha = 0.62 * (1 - away) * Math.min(1, look + 0.5);
+    g.translate(x, y); g.scale(face * sc, sc * 0.8); g.drawImage(art, -art.width / 2, -art.height / 2); g.restore(); g.globalAlpha = 1;
+    b.wake = (b.wake || 0) - dt; if (b.wake <= 0) { b.wake = 0.35; this.ring(x, y - 12, 0.5 * (1 - away) + 0.15); }
+  }
+
   drawReveal(g, game, dt, t) {
+    this.drawGoodbye(g, dt);
     const r = this.reveal;
     if (!r) return;
     if (game.phase !== PHASES.CAUGHT) { this.reveal = null; return; }

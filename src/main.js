@@ -7,6 +7,7 @@ import { Scene, loadAssets, GOOP_ART, SPOT_X, SPOT_GAP, WORLD_MIN, WORLD_MAX, CL
 import { Sfx } from './audio.js';
 import { Tank } from './aquarium.js';
 import { SessionTelemetry, downloadJSONFile } from './telemetry.js';
+import { TRUST_LEVELS } from './trust.js';
 import { TALES, TALE_REWARD } from './wiggs.js';
 import { SOUND_SPOTS } from './soundscape.js';
 import { HOLLOW, moveHollowPlayer, nearbyHollowDiscovery, sanitizeHollowSave } from './exploration.js';
@@ -410,6 +411,7 @@ function renderSpots() {
 
 function renderNotes() {
   const found = game.state.notes;
+  renderTrust();
   setText('notesCount', `${found.length} / ${NOTES.length}`);
   setText('shinies', game.state.stats.shiny);
   $('noteList').innerHTML = found.length
@@ -866,15 +868,53 @@ function showCatchCard(c) {
   if (c.progressMilestones?.length) progression.push(...c.progressMilestones.map((item) => item.toUpperCase()));
   if (c.qualityRecord) progression.push(`NEW ${specimen.grade.toUpperCase()} QUALITY RECORD · ${specimen.score}/100`);
   $('ccProgress').textContent = progression.join(' · ');
+  if (c.friend) progression.unshift(`♥ AN OLD FRIEND · ${c.friend.from} → ${c.size} CM · MET ${c.friend.times + 1} TIMES`);
+  $('ccProgress').textContent = progression.join(' · ');
+  card.classList.toggle('is-friend', !!c.friend);
+  renderChoice();
   const badge = $('ccNew');
-  badge.hidden = !(c.firstTime || c.record || c.shiny || c.qualityRecord);
-  badge.textContent = c.firstTime ? 'NEW!' : c.shiny ? 'SHINY!' : c.qualityRecord ? 'QUALITY!' : 'RECORD!';
+  badge.hidden = !(c.friend || c.firstTime || c.record || c.shiny || c.qualityRecord);
+  badge.textContent = c.friend ? '♥' : c.firstTime ? 'NEW!' : c.shiny ? 'SHINY!' : c.qualityRecord ? 'QUALITY!' : 'RECORD!';
   const habitatId = c.research?.spot && SPOT_BY[c.research.spot] ? c.research.spot : game.spot.id;
   const habitat = SPOT_BY[habitatId] || game.spot;
   const p = game.spotProgress(habitatId);
   $('ccHint').textContent = `${habitat.name}: ${p.found}/${p.total} found · cast again or walk on`;
   card.hidden = false;
   card.style.animation = 'none'; void card.offsetWidth; card.style.animation = '';
+}
+
+/** Let go, keep, or hang it on the wall. Casting again lets it go. */
+function renderChoice() {
+  const c = game.choice, el = $('ccChoice');
+  el.hidden = !c;
+  if (!c) return;
+  const swap = c.swap ? goopName(c.swap.goop) : null;
+  el.innerHTML = `<button type="button" class="ch go" data-choice="go"><b>LET GO</b><span>♥ +${c.trust} trust</span></button>`
+    + `<button type="button" class="ch keep" data-choice="keep"><b>KEEP</b><span>+${c.keep} Essence</span></button>`
+    + (c.mount ? `<button type="button" class="ch mount" data-choice="mount"><b>MOUNT</b><span>${swap ? `replaces ${esc(swap)}` : '+2% Essence'}</span></button>` : '');
+}
+for (const type of ['pointerdown', 'pointerup']) $('ccChoice').addEventListener(type, (e) => e.stopPropagation());
+$('ccChoice').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const what = e.target.closest('[data-choice]')?.dataset.choice;
+  if (!what) return;
+  sfx.unlock();
+  if ({ go: () => game.letGo(), keep: () => game.keepCatch(), mount: () => game.mountCatch() }[what]()) { $('catchCard').hidden = true; $('castBtn').focus({ preventScroll: true }); }
+});
+
+function renderTrust() {
+  const t = game.trust, s = game.state;
+  const friends = [...s.friends].sort((a, b) => b.times - a.times || b.size - a.size).slice(0, 6);
+  setHTML('trustCard', `<div class="trust-head"><h2>POND TRUST</h2><span>${esc(t.name)}</span></div>
+    <div class="spot-bar wide trust-bar"><i style="width:${Math.round(t.progress * 100)}%"></i></div>
+    <p class="trust-next">${t.next ? `<b>${s.trust} / ${t.next.at}</b> to ${esc(t.next.name)}: ${esc(t.next.perk)}` : 'The pond knows you by heart.'}</p>
+    ${t.lv > 0 ? `<p class="trust-perks">${TRUST_LEVELS.slice(1, t.lv + 1).map((l) => `<span>✓ ${esc(l.perk)}</span>`).join('')}</p>` : ''}
+    ${friends.length ? `<div class="friends" aria-label="Goops you let go">${friends.map((f) => `<figure title="${esc(goopName(f.goop))}"><img src="${GOOP_ART(f.goop)}" alt="" loading="lazy"><figcaption>${esc(goopName(f.goop))}<small>${f.size} cm${f.times > 1 ? ` · ♥${f.times}` : ''}</small></figcaption></figure>`).join('')}</div>` : ''}`);
+}
+function renderTrophies() {
+  const p = game.state.plaques;
+  setHTML('trophies', p.length ? p.map((q) => `<figure class="plaque r-${q.rarity.toLowerCase()}${q.shiny ? ' shiny' : ''}" tabindex="0" title="${esc(goopName(q.goop))}, ${q.size} cm, ${esc(q.grade)}. ${esc(spotName(q.spot))}, day ${q.day}.">
+    <img src="${GOOP_ART(q.goop)}" alt="${esc(goopName(q.goop))}"><figcaption><b>${esc(goopName(q.goop))}</b>${q.size} cm · day ${q.day}</figcaption></figure>`).join('') : '');
 }
 
 // ---------- bounty board "seen" marker ----------
@@ -963,6 +1003,11 @@ function handleEvents() {
       case 'bait': sfx.note(); lastLists = ''; break;
       case 'baitOut': notify(`Out of ${BAITS[d.bait].name} — back to worms. Restock in the bait box.`, 3000); lastLists = ''; break;
       case 'buddy': sfx.discover(); lastLists = ''; break;
+      case 'friend': notify(`♥ You know this one. It’s your ${goopName(d.goop)}, and it’s grown!`, 3200); sfx.discover(); break;
+      case 'letGo': lastLists = ''; if (!d.quiet) sfx.letGo(); break;
+      case 'trustUp': { const l = TRUST_LEVELS[d.lv]; setTimeout(() => { notify(`♥ Pond trust: ${l.name}. ${l.perk}`, 4200); sfx.secret(); }, 900); break; }
+      case 'kept': sfx.coin(); bumpWallet(); lastLists = ''; break;
+      case 'mounted': sfx.fanfare(); notify(`🏆 ${goopName(d.goop)} hangs in the Bait Shack now${d.down ? `, in place of ${goopName(d.down)}` : ''}. +2% Essence.`, 3600); renderTrophies(); lastLists = ''; break;
       case 'front': notify(`${{ clear: '🌤️', rain: '🌧️', fog: '🌫️', storm: '⛈️' }[d.weather]} ${FRONT_SIGN[d.weather].long}`, 3600); break;
       case 'discover':
         sfx.discover(); lastLists = '';
@@ -1408,6 +1453,7 @@ function shopReact(line) {
 function renderShack() {
   if (wiggsMode === 'hello') greet();
   renderTales();
+  renderTrophies();
   renderQuest();
   drawRack();
 }
