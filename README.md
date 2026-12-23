@@ -155,6 +155,12 @@ Fight constants live in `tickFight` and `pullForce` in `src/game.js`. Balance wa
 - Resolved signature moves now trigger a short creature reaction: a successful counter makes the Goop recoil and settle, while a failed counter makes it surge toward the lure with a sharper wake.
 - Reactions use the existing move outcome events and their timestamps. They expire automatically, are cleared on a new cast/catch/escape, and do not change combat state, controls, timing, rewards, or saves.
 
+## Sound and music
+Everything is synthesised in the browser; there are no audio files.
+- `src/soundscape.js`: `ambienceMix()` (pure, tested) decides bed levels and how often each creature calls from the spot, hour, weather and place. `Soundscape` plays it with stereo position, distance and reverb.
+- `src/music.js`: motif-based phrases over a progression for each time of day, storms, the shack and the aquarium, with rests between phrases. Fights add a pulse that follows line tension, a heartbeat for Rare and up, and drums at boss stages.
+- Players can turn music off separately from sound (♪ in the top bar). Audio pauses when the page is hidden.
+
 ## Website: loading, offline play, install and sharing
 
 - **Loading:** phones and small screens load half-size scenery from `assets/env/sm/` (regenerate those if a scenery image in `assets/env/` changes). Weather effects, the Bait Shack wall and Goop portraits load after the start button.

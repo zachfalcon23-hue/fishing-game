@@ -2002,3 +2002,8 @@ body {
   .rename-bubbles { display: none; }
   .rename-plaque.pop, .rename-field.shake, .tank-count b.renamed { animation: none; }
 }
+
+/* Music toggle: struck through when off. */
+#musicBtn { position: relative; }
+#musicBtn.off { opacity: .55; }
+#musicBtn.off::before { content: ''; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }
