@@ -79,6 +79,8 @@ The game has three places, switched with the buttons under the logo. Each has it
 ## Old Wiggs' story
 13 chapters that walk you through the whole game: first catches, bait, the paths, field notes, dodging lunges, each secret place, the GoopDex, frenzies, collections and Legendaries. Finished quests are turned in at the shack for Essence, rods, skins, bobbers and aquarium pieces. The finale sends you to the Deep Drop at night to catch **The Sleeper**, a quest-only Legendary. After the story ends it rises again on full-moon nights. A chip on the pond shows your current goal.
 
+He also reacts to you. `src/wiggs.js` holds his small talk (conditional lines weighted so the moment comes first, never repeated until he runs out), greetings that lead with your biggest news since the last visit, and eight longer **Tales** about his sister Nell and the Gloopy Gale that open as you play. Tales can be read again from the shack.
+
 ## Systems
 - **86 Goop species** across 5 rarities, each with a portrait, a habitat, a favourite food, a fight pattern and a size range. 13 of them live only in the secret spots (regional variants of North Pond Goops).
 - **10 spots on one pond.** Spots on the path open at the GoopDex count shown:

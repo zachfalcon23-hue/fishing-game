@@ -7,6 +7,7 @@ import { Scene, loadAssets, GOOP_ART, SPOT_X, SPOT_GAP, WORLD_MIN, WORLD_MAX, CL
 import { Sfx } from './audio.js';
 import { Tank } from './aquarium.js';
 import { SessionTelemetry, downloadJSONFile } from './telemetry.js';
+import { TALES, TALE_REWARD } from './wiggs.js';
 import { SOUND_SPOTS } from './soundscape.js';
 import { HOLLOW, moveHollowPlayer, nearbyHollowDiscovery, sanitizeHollowSave } from './exploration.js';
 
@@ -175,15 +176,6 @@ const snaps = {};
 const SECRETS = ['sandbar', 'cave', 'wreck'];
 const SPOT_ICON = { sandbar: '🌙', dock: '⚓', lily: '🪷', reeds: '🌾', boulder: '🪨', falls: '💧', cave: '💎', grotto: '🍄', deep: '🌀', wreck: '🛶' };
 const HABITAT_EVENT_BY_ID = new Map(HABITAT_INTERACTIONS.map((interaction) => [interaction.id, interaction]));
-const WIGGS = [
-  '“Bait matters, kid. Match what they like to eat and they’ll come running.”',
-  '“Keep the needle in the green and don’t let go. The longer you hold it, the faster they tire.”',
-  '“See a big Goop flash red? Let off the reel. Fighting a lunge head-on never works.”',
-  '“Hook ’em the instant the bobber dips. A clean hook is half the fight.”',
-  '“Full moon every fifth night. The legends get restless.”',
-  '“Feeding frenzies don’t last. When you see the water boil, go!”',
-  '“You don’t have to stand on a spot to fish, you know. Cast anywhere along the shore.”',
-];
 
 // ---------- icons ----------
 
@@ -1319,7 +1311,7 @@ function go(next, { scroll = true } = {}) {
   if (location.hash.slice(1) !== next) history.replaceState(null, '', next === 'pond' ? location.pathname + location.search : `#${next}`);
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
   release(); keys.left = keys.right = false; held.left = held.right = false; held.drag = 0;
-  if (next === 'shack') { renderShack(); renderTackle(); requestAnimationFrame(previewLoop); markBoardSeen(); }
+  if (next === 'shack') { stopTelling(); wiggsMode = 'hello'; hello = game.visitWiggs(); renderShack(); renderTackle(); requestAnimationFrame(previewLoop); markBoardSeen(); }
   if (next === 'aquarium' && tank) { tank.sync(game.state, tankIdx); tank.start(); renderTank(); tankHint(); } else tank?.stop();
   if (next === 'pond') requestAnimationFrame(() => scene?.resize());
   sfx.unlock(); sfx.step();
@@ -1343,13 +1335,53 @@ function say(text, buttons = []) {
   const w = $('wiggs'); w.classList.remove('talk'); void w.offsetWidth; w.classList.add('talk');
 }
 
+let hello = 'Well hey there, kid!';
+/** Buttons under his speech; a waiting tale comes first. */
+function wiggsButtons(...first) {
+  const tale = game.openTales[0];
+  return [...first, ...(tale ? [['📖 TELL ME A STORY', `tale:${tale.id}`, 'tale']] : []), ['💬 CHAT', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']];
+}
 function greet() {
   const q = game.quest, p = game.questProgress();
-  const hello = { Dawn: 'Mornin’, early bird!', Day: 'Well hey there, kid!', Dusk: 'Evenin’! Good light for fishing.', Night: 'Up late, are we? The night Goops are out.' }[game.timeOfDay];
-  const btns = [['💬 CHAT', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']];
-  if (!q) return say(`${hello} You woke the Sleeper — this pond’s yours now. Stop by any time.`, btns);
-  if (p.ready) return say(`${hello} ${q.done}`, [['🎁 CLAIM REWARD', 'claim', 'hot'], ...btns]);
-  say(game.state.quest.i === 0 ? q.story : `${hello} ${q.story}`, [['📜 QUEST', 'quest'], ...btns]);
+  if (!q) return say(hello, wiggsButtons());
+  if (p.ready) return say(`${hello} ${q.done}`, wiggsButtons(['🎁 CLAIM REWARD', 'claim', 'hot']));
+  say(q === QUESTS[0] ? q.story : `${hello} Now, about that job: ${goalText(q.goal).replace(/^./, (x) => x.toLowerCase())}.`, wiggsButtons(['📜 QUEST', 'quest']));
+}
+
+/** A tale unfolds a page at a time, asks you something, and ends. `again` re-reads one from the book. */
+let telling = null;
+function tellTale(id, again = false) {
+  const tale = TALES.find((t) => t.id === id);
+  if (!tale) return;
+  telling = { tale, page: 0, again };
+  wiggsMode = 'tale';
+  $('wiggs').closest('.shack-scene')?.classList.add('telling');
+  talePage();
+  $('wiggsText').closest('.speech, .wiggs-speech, .shack-scene')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
+function talePage() {
+  const { tale, page } = telling;
+  if (page < tale.pages.length) return say(tale.pages[page], [[page === 0 ? 'GO ON…' : 'AND THEN?', 'tale-next', 'hot'], ['NOT NOW', 'tale-stop']]);
+  say(tale.ask.q, tale.ask.a.map(([label], i) => [`“${esc(label)}”`, `tale-say:${i}`, 'reply']));
+}
+function endTale(i) {
+  const { tale, again } = telling;
+  const paid = !again && game.finishTale(tale.id);
+  say(`${tale.ask.a[i]?.[1] || ''} ${tale.end}`, wiggsButtons());
+  stopTelling();
+  if (paid) { sfx.discover(); bumpWallet(); notify(`📖 “${tale.title}” added to Wiggs’ Tales · +${TALE_REWARD} Essence`, 3400); lastLists = ''; }
+  renderTales();
+}
+function stopTelling() { telling = null; $('wiggs').closest('.shack-scene')?.classList.remove('telling'); }
+function renderTales() {
+  const told = game.state.wiggs.told, open = new Set(game.openTales.map((t) => t.id));
+  setText('taleCount', `${told.length} / ${TALES.length}`);
+  // Keep it short: what you have heard, what is waiting, and a hint towards the next one.
+  const later = TALES.filter((t) => !told.includes(t.id) && !open.has(t.id)); const shown = TALES.filter((t) => !later.slice(1).includes(t));
+  setHTML('taleList', shown.map((t) => told.includes(t.id)
+    ? `<li><button data-tale="${t.id}">${esc(t.title)}<span>READ AGAIN</span></button></li>`
+    : open.has(t.id) ? `<li class="new"><button data-tale="${t.id}">A new story<span>LISTEN</span></button></li>`
+      : `<li class="locked"><div>???<span>${esc(t.hint)}</span></div></li>`).join('') + (later.length > 1 ? `<li class="more">${later.length - 1} more to hear</li>` : ''));
 }
 
 
@@ -1375,6 +1407,7 @@ function shopReact(line) {
 
 function renderShack() {
   if (wiggsMode === 'hello') greet();
+  renderTales();
   renderQuest();
   drawRack();
 }
@@ -1432,18 +1465,23 @@ $('wiggsBtns').addEventListener('click', (e) => {
   const act = e.target.closest('[data-wiggs]')?.dataset.wiggs;
   if (!act) return;
   sfx.note();
-  if (act === 'claim') claim();
+  if (act.startsWith('tale:')) tellTale(act.slice(5));
+  else if (act === 'tale-next' && telling) { telling.page += 1; talePage(); }
+  else if (act.startsWith('tale-say:') && telling) endTale(Number(act.slice(9)));
+  else if (act === 'tale-stop') { stopTelling(); wiggsMode = 'chat'; say('It’ll keep. It’s kept this long.', wiggsButtons()); }
+  else if (act === 'claim') claim();
   else if (act === 'quest') { wiggsMode = 'quest'; $('questCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (act === 'bounties') openBounties();
   else if (act === 'shop') $('shopCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   else if (act === 'chat') {
     wiggsMode = 'chat';
     const r = game.rumor();
-    const lines = [...WIGGS, ...(r ? [r.text] : [])];
-    say(lines[Math.floor(Math.random() * lines.length)].replace(/^“|”$/g, ''), [['💬 MORE', 'chat'], ['📜 BOUNTIES', 'bounties'], ['🎣 SHOP', 'shop']]);
+    // Now and then he passes on a rumour about a place you have not found.
+    say(r && Math.random() < 0.2 ? r.text.replace(/^“|”$/g, '') : game.chatWiggs(), wiggsButtons());
   }
 });
-$('wiggs').querySelector('svg').addEventListener('click', () => { wiggsMode = 'hello'; greet(); });
+$('wiggs').querySelector('svg').addEventListener('click', () => { if (telling) return; sfx.note(); wiggsMode = 'chat'; say(game.chatWiggs(), wiggsButtons()); });
+$('taleList').addEventListener('click', (e) => { const id = e.target.closest('[data-tale]')?.dataset.tale; if (id) { sfx.note(); tellTale(id, game.state.wiggs.told.includes(id)); } });
 
 /** The rod rack on the shack wall shows every rod style. */
 function drawRack() {
@@ -1484,11 +1522,18 @@ function renderHuntChip() {
   chip.classList.toggle('waiting', !active);
 }
 
+let taleCheck = { at: 0, on: false };
+/** Is there a tale to hear? Checked now and then, since it looks through the whole save. */
+function taleWaiting() {
+  const now = performance.now();
+  if (now - taleCheck.at > 1500) taleCheck = { at: now, on: game.openTales.length > 0 };
+  return taleCheck.on;
+}
 function renderQuestChip() {
   const chip = $('questChip');
   const q = game.quest;
   chip.hidden = !q || game.busy;
-  $('shackDot').hidden = !(q && game.questProgress().ready);
+  $('shackDot').hidden = !((q && game.questProgress().ready) || taleWaiting());
   $('tankDot').hidden = !game.tipJar();
   if (!q || game.busy) return;
   const p = game.questProgress();
